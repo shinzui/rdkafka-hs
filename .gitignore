@@ -3,7 +3,6 @@
 .seihou/manifest.json.tmp
 .codex/
 CLAUDE.local.md
-.envrc
 .envrc.local
 dist
 dist-*
@@ -28,3 +27,9 @@ dist-docs*
 
 # Python coverage tooling cache
 __pycache__/
+# `nix build` links land at the root. Unanchored rules from earlier versions also
+# ignored source files such as src/result-table.tsx, so undo those before anchoring.
+!result
+!result-*
+/result
+/result-*

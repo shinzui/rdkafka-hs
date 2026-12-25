@@ -165,10 +165,13 @@
         inherit applicationScope;
         packageSetIdentity = if runtimeEnabled then runtimeShell.packageSetIdentity else null;
         ownPackages = [ "rdkafka-hs" ];
-        applicationOverlays = [ (final: _prev: {
-          "rdkafka-hs" = final.callCabal2nix "rdkafka-hs"
-            (if project.packageSource == null then inputs.self else project.packageSource) { };
-        }) ];
+        applicationOverlays = [
+          (final: _prev: {
+            "rdkafka-hs" = final.callCabal2nix "rdkafka-hs"
+              (if project.packageSource == null then inputs.self else project.packageSource)
+              { };
+          })
+        ];
       };
       packages.default = applicationScope."rdkafka-hs";
       devShells.default = primaryShell;
