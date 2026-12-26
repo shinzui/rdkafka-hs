@@ -2,6 +2,9 @@
 
 ## 2026-12-26
 
+* **Addition**: BUG-2 reports that pollMessageBatch waits about a fifth of a second for the consumer's callback thread in the default callback poll mode, however many records are ready.
+
+
 * **Addition**: BUG-1 reports that a consume-transform-produce transaction open across a rebalance commits in the default callback poll mode, and its batch is committed twice.
 
 * **Adoption**: Adopt the `bug-reports` profile (`coordination.bugReports`) from https://raw.githubusercontent.com/shinzui/okf-profiles/v0.23.0/package.dhall sha256:a3343fd47e2cc51907ae81ccaec2f3957e048e37545df7ecb0bcac8604d4cab0.
