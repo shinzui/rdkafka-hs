@@ -2,6 +2,9 @@
 
 ## 2026-12-26
 
+* **Addition**: BUG-3 reports that a consumer in the default callback poll mode is sometimes handed nothing of a partition it was assigned, because librdkafka drops the start of the partition's fetching or the resume the rebalance callback asks for.
+
+
 * **Addition**: BUG-2 reports that pollMessageBatch waits about a fifth of a second for the consumer's callback thread in the default callback poll mode, however many records are ready.
 
 
