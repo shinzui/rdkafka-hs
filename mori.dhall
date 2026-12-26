@@ -81,5 +81,26 @@ in  Schema.Project::{
         , description = Some
             "Requested changes to rdkafka-hs, carried over from the hw-kafka-client fork, with stable IR-N handles"
         }
+      , Schema.OkfBundle::{
+        , name = "bug-reports"
+        , path = "docs/bug-reports"
+        , profileBinding = Some
+            ( Schema.ProfileBinding.Published
+                Schema.PinnedImport::{
+                , publisher = "shinzui/okf-profiles"
+                , publisherRef = Some Schema.MoriRef::{
+                  , namespace = "shinzui"
+                  , name = "okf-profiles"
+                  }
+                , export = Some "coordination.bugReports"
+                , version = Some "v0.23.0"
+                , pin = Some
+                    "sha256:a3343fd47e2cc51907ae81ccaec2f3957e048e37545df7ecb0bcac8604d4cab0"
+                }
+            )
+        , okfVersion = "0.2"
+        , description = Some
+            "Defects of rdkafka-hs, each with one reproduction and a stable BUG-N handle"
+        }
       ]
     }

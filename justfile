@@ -115,11 +115,12 @@ bindings-check:
 
 # --- Documentation ---
 
-# Validate the ADR and improvement-request bundles against their profiles.
+# Validate the ADR, improvement-request and bug-report bundles against their profiles.
 [group("docs")]
 docs-check:
     okf validate docs/adr --strict --profile docs/adr/profile.dhall --profile-enforce --log-enforce
     okf validate docs/improvement-requests --strict --profile docs/improvement-requests/profile.dhall --profile-enforce --log-enforce
+    okf validate docs/bug-reports --strict --profile docs/bug-reports/profile.dhall --profile-enforce --log-enforce
     mori validate
 
 # Measure both suites, including hand-written c2hs wrappers, on one candidate.

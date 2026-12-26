@@ -1,0 +1,7 @@
+# Bundle Update Log
+
+## 2026-12-26
+
+* **Addition**: BUG-1 reports that a consume-transform-produce transaction open across a rebalance commits in the default callback poll mode, and its batch is committed twice.
+
+* **Adoption**: Adopt the `bug-reports` profile (`coordination.bugReports`) from https://raw.githubusercontent.com/shinzui/okf-profiles/v0.23.0/package.dhall sha256:a3343fd47e2cc51907ae81ccaec2f3957e048e37545df7ecb0bcac8604d4cab0.

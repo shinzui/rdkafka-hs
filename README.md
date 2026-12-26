@@ -444,7 +444,7 @@ just test-it          # integration tests against the private broker (below)
 just build-examples   # build the example executable
 just fmt              # nix fmt: fourmolu, cabal-gild and nixpkgs-fmt
 just check            # sandboxed build and unit tests, formatting, docs and bindings checks
-just docs-check       # validate docs/adr and docs/improvement-requests
+just docs-check       # validate docs/adr, docs/improvement-requests and docs/bug-reports
 just bindings-check   # verify docs/bindings.md against the binding module
 ```
 
