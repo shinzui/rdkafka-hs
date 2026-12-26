@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-26
+* **Addition**: IR-4 requests a transaction function that sends the offsets of several partitions in one call; on Redpanda v26.2.1 a second commitOffsetMessageTransaction in one transaction is refused.
+
 ## 2026-10-23
 * **Completion**: IR-3 completed by rdkafka-hs v1.0.0.1 (commit 45d9e21ad3c72b56c482173e17ca3fa2bd8b1bc7); a Shoko clone pinned to the release passes its wire-header-order spike.
 * **Addition**: IR-3 requests preserving consumed header wire order; the Shoko released-client spike found reversed duplicate-header semantics in v1.0.0.0.
