@@ -1,0 +1,137 @@
+---
+type: Improvement Request
+title: Poll for records without allocating a buffer for a fatal error's text
+description: Have the consumer's polls ask librdkafka for a raised fatal error without the 8 KiB text buffer they allocate on every call, which makes a consumer that reads one record a call allocate two and a half times what hw-kafka-client does and read about a quarter fewer records a second.
+generated:
+  by: claude-code/claude-fable-5-2
+  at: "2026-12-26T11:42:53Z"
+timestamp: 2026-12-26T11:42:53Z
+requestId: IR-6
+status: proposed
+origin: mori://shinzui/rdkafka-hs-kenshou/plans/6-benchmark-rdkafka-hs-against-hw-kafka-client-and-set-regression-policies
+acceptanceCriteria:
+  - id: AC-1
+    statement: pollMessage, pollMessageAttributed and pollMessageBatch allocate no buffer for a fatal error's text on a consumer that has raised no fatal error.
+    verification: The scenario rdkafka/client/benchmark/poll-idle-cost of mori://shinzui/rdkafka-hs-kenshou, on a cohort pinned to the change, reports an rts.alloc-bytes-per-unit within 1 KiB of the hw-baseline cohort's, where rdkafka-hs 1.1.0.0 is 8.1 KiB above it.
+  - id: AC-2
+    statement: A poll still reports a raised fatal error before anything else, as RdKafkaRespErrFatal, in both callback poll modes, and consumerFatalError still returns the cause and its text.
+    verification: The existing tests of the fatal-error path pass unchanged.
+  - id: AC-3
+    statement: A published tagged release contains the change.
+    verification: On a released cohort pinned to that release, rdkafka/consumer/benchmark/drain-throughput of mori://shinzui/rdkafka-hs-kenshou reports an rts.alloc-bytes-per-unit below 7 KiB for records of 1 KiB, and the comparison with the hw-baseline cohort is repeated on a controlled machine.
+reviews:
+  - kind: model
+    reviewer: claude-code/claude-fable-5-2
+    reviewed_at: "2026-12-26T11:42:53Z"
+    document_timestamp: "2026-12-26T11:42:53Z"
+    scope: technical-accuracy
+    outcome: commented
+    provider: Anthropic
+    model: claude-fable-5-2
+    effort: unspecified
+    context: Author self-check against the v1.1.0.0 source of src/Kafka/Consumer.hs and src/Kafka/Internal/RdKafka.chs, against rd_kafka_fatal_error in librdkafka 2.15.0's src/rdkafka.c, against hw-kafka-client 5.3.0's pollMessage, and against two comparisons of five interleaved pairs each run with the rdkafka-hs-kenshou suite on a workstation. The throughput figures are from a workstation and are exploratory; the allocation figures do not depend on the machine. Not an independent review.
+---
+
+# Poll for records without allocating a buffer for a fatal error's text
+
+## Reproduction and impact
+
+Since 1.0.0.0 a poll first asks whether the client has raised a fatal error, so that
+a poll on a dead client says so in both callback poll modes. `pollMessage`,
+`pollMessageAttributed` and `pollMessageBatch` call `pollFatalError`
+(`src/Kafka/Consumer.hs`), which calls `rdKafkaFatalError`
+(`src/Kafka/Internal/RdKafka.chs`):
+
+```haskell
+rdKafkaFatalError k =
+    allocaBytes nErrorBytes $ \charPtr -> do
+        pokeByteOff charPtr 0 (0 :: CChar)
+        code <- withForeignPtr k $ \kPtr ->
+            {# call rd_kafka_fatal_error #} kPtr charPtr (fromIntegral nErrorBytes)
+        description <- peekCText charPtr
+        pure (cIntToEnum code, description)
+```
+
+`nErrorBytes` is 8,192. Every poll therefore allocates a pinned buffer of 8 KiB,
+which is a large object to the runtime, and decodes an empty text from it; the poll
+then throws the text away. The comment above the function is right that the native
+call costs one atomic read while no fatal error is raised. The cost is on the Haskell
+side.
+
+hw-kafka-client 5.3.0 has no such check: its `pollMessage` goes straight to
+`rd_kafka_consumer_poll`.
+
+The benchmarks of `mori://shinzui/rdkafka-hs-kenshou` show what it costs. All
+figures are from one workstation (aarch64 macOS, GHC 9.12.4, librdkafka 2.15.0, one
+Redpanda v26.2.1 broker, four runtime capabilities), where measurements are
+exploratory: they are to be repeated on a controlled machine. The bytes allocated do
+not depend on the machine.
+
+**Against the baseline.** `rdkafka/consumer/benchmark/drain-throughput` fills a
+topic of four partitions with 1,020,000 records of 1 KiB and reads it with
+`pollMessage`, with `fetch.queue.backoff.ms` at 0. Five interleaved pairs,
+hw-kafka-client 5.3.0 against rdkafka-hs 1.1.0.0 from Hackage; the ratio is the
+worse over the better, with its 95% interval:
+
+| Measure, a record | hw-kafka-client 5.3.0 | rdkafka-hs 1.1.0.0 | Ratio |
+| --- | --- | --- | --- |
+| Records a second | 610,774 to 627,669 | 451,177 to 460,602 | 1.36 (1.34 to 1.39) |
+| Processor time | 2,818 to 2,872 ns | 3,529 to 3,606 ns | 1.26 (1.24 to 1.28) |
+| Bytes allocated | 5,928 to 5,942 | 15,202 to 15,216 | 2.56 |
+
+A consumer that polls a topic nothing is written to, every 10 ms
+(`rdkafka/client/benchmark/poll-idle-cost`), allocates 5,875 bytes a poll on
+hw-kafka-client and 14,001 on rdkafka-hs.
+
+**With the buffer taken out.** The commit the suite's `head` cohort pins
+(`c919c03`, eight commits after v1.1.0.0, with the same source under `src/`) was
+built twice: as it is, and with `pollFatalError` changed to ask for the
+code alone, passing a null buffer of size zero. Five interleaved pairs of the same
+workload:
+
+| Measure, a record | As it is | Without the buffer | Change |
+| --- | --- | --- | --- |
+| Records a second | 387,535 to 464,098 | 503,999 to 514,633 | up 15% (4% to 27%) |
+| Processor time | 3,510 to 3,600 ns | 3,241 to 3,307 ns | down 8% (6% to 10%) |
+| Bytes allocated | 15,206 to 15,219 | 6,312 to 6,329 | down 8,895 |
+
+So the buffer is nearly all of the extra allocation, 8.9 of 9.3 KiB a record, and
+about a third of the difference in records a second. The rest, roughly 510,000
+against 618,000 records a second and 3,270 against 2,840 ns a record, is not
+attributed here. What a poll of rdkafka-hs does besides and the baseline's does not:
+the call of `rd_kafka_fatal_error` itself, which c2hs makes a safe foreign call;
+`servePendingCallbacks` and `nextPendingMessage`, which read and atomically modify
+the consumer's buffer of pending messages; and the copy of the message under
+`bracket`.
+
+Reproduce in `mori://shinzui/rdkafka-hs-kenshou`:
+
+```bash
+BASELINE=hw-baseline CANDIDATE=released just bench-pairs drain-throughput 5
+just scenario released rdkafka/client/benchmark/poll-idle-cost
+just scenario hw-baseline rdkafka/client/benchmark/poll-idle-cost
+```
+
+## Requested change
+
+Ask for the fatal error's code without a text buffer in the polls. librdkafka writes
+the text with `rd_snprintf(errstr, errstr_size, …)` and only when a fatal error is
+raised (`rd_kafka_fatal_error` in `src/rdkafka.c` of
+`mori://confluentinc/librdkafka`, artifact-level URI pending), so a null buffer of
+size zero is enough for the code. `consumerFatalError`, which an application calls
+once it has been told of a fatal error, keeps the buffer and the text.
+
+The experiment's change was this, and is offered as a starting point, not as the
+form the maintainer must take:
+
+```haskell
+rdKafkaFatalErrorCode :: RdKafkaTPtr -> IO RdKafkaRespErrT
+rdKafkaFatalErrorCode k =
+    withForeignPtr k $ \kPtr ->
+        cIntToEnum <$> {# call rd_kafka_fatal_error as rdKafkaFatalErrorCodeRaw #} kPtr nullPtr 0
+```
+
+Since the native call is one atomic read, an unsafe foreign call would do for it and
+would take the cost of a safe call off every poll as well. That, and the remaining
+difference to the baseline, are worth a profile once the buffer is gone; they are not
+part of this request's acceptance.

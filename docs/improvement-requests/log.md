@@ -2,6 +2,9 @@
 
 ## 2026-12-26
 
+* **Addition**: IR-6 requests that the consumer's polls ask for a raised fatal error without the 8 KiB text buffer they allocate on every call.
+
+
 * **Addition**: IR-5 requests that destroyConsumer end or wait for polls in progress before it frees the native client, so a service need not serialize a destroy with a poll itself.
 
 * **Addition**: IR-4 requests a transaction function that sends the offsets of several partitions in one call; on Redpanda v26.2.1 a second commitOffsetMessageTransaction in one transaction is refused.
