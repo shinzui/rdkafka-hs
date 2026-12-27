@@ -5,10 +5,11 @@ description: Have the consumer's polls ask librdkafka for a raised fatal error w
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T11:42:53Z"
-timestamp: 2026-12-26T11:42:53Z
+timestamp: 2026-12-27T23:05:34Z
 requestId: IR-6
 status: proposed
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/6-benchmark-rdkafka-hs-against-hw-kafka-client-and-set-regression-policies
+targetPlan: docs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md
 acceptanceCriteria:
   - id: AC-1
     statement: pollMessage, pollMessageAttributed and pollMessageBatch allocate no buffer for a fatal error's text on a consumer that has raised no fatal error.
@@ -33,6 +34,8 @@ reviews:
 ---
 
 # Poll for records without allocating a buffer for a fatal error's text
+
+[ExecPlan 26 — Avoid allocating fatal error text buffers during consumer polls](../plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md) tracks this request.
 
 ## Reproduction and impact
 

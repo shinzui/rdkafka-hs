@@ -5,10 +5,11 @@ description: Add a transaction function that takes the offsets of several partit
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T01:14:31Z"
-timestamp: 2026-12-26T01:14:31Z
+timestamp: 2026-12-27T23:05:34Z
 requestId: IR-4
 status: proposed
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/3-verify-producer-delivery-and-transaction-contracts
+targetPlan: docs/plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md
 acceptanceCriteria:
   - id: AC-1
     statement: A public function sends the offsets of several partitions of one consumer's group to the producer's current transaction in one native call, and returns the transaction error as commitOffsetMessageTransaction does.
@@ -36,6 +37,8 @@ reviews:
 ---
 
 # Send the offsets of several partitions to a transaction in one call
+
+[ExecPlan 24 — Send offsets for multiple partitions in one transaction call](../plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md) tracks this request.
 
 ## Reproduction and impact
 

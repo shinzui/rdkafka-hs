@@ -5,10 +5,11 @@ description: Have destroyConsumer end or wait for polls the application has in p
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T03:29:52Z"
-timestamp: 2026-12-26T03:29:52Z
+timestamp: 2026-12-27T23:05:34Z
 requestId: IR-5
 status: proposed
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/4-verify-consumer-offset-group-and-teardown-contracts
+targetPlan: docs/plans/25-make-consumer-destruction-safe-during-record-polls.md
 acceptanceCriteria:
   - id: AC-1
     statement: When destroyConsumer is called while another thread is inside pollMessage, pollMessageAttributed or pollMessageBatch on the same consumer, that poll has returned before the native client is freed, in both callback poll modes.
@@ -39,6 +40,8 @@ reviews:
 ---
 
 # Make destroying a consumer safe while another thread polls it
+
+[ExecPlan 25 — Make consumer destruction safe during record polls](../plans/25-make-consumer-destruction-safe-during-record-polls.md) tracks this request.
 
 ## Reproduction and impact
 

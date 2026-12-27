@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-27
+
+* **Update**: Linked IR-4 to ExecPlan 24 for transactional offsets, IR-5 to ExecPlan 25 for safe consumer destruction and IR-6 to ExecPlan 26 for poll allocation. All three requests remain proposed.
+
 * **Update**: IR-6 gains the comparison repeated on a controlled machine: under the release policy of mori://shinzui/rdkafka-hs-kenshou a drain with pollMessage regresses by 25.3% in records a second, 26.1% in processor time and 193.6% in bytes a record, and the fixed-rate end-to-end workload by 48.0% in bytes a record alone.
 
 ## 2026-12-26
