@@ -35,6 +35,8 @@ reviews:
 
 # A batch poll waits a fifth of a second for the callback thread
 
+Implementation plan — [ExecPlan 22 · Remove idle callback waits from batch polling](../plans/22-remove-idle-callback-waits-from-batch-polling.md)
+
 `pollMessageBatch` exists so that an application can take many records in one call.
 In rdkafka-hs 1.1.0.0 each call costs about a fifth of a second before it looks at
 the records, so the more often an application calls it, the slower it reads.

@@ -35,6 +35,8 @@ reviews:
 
 # An assigned partition is sometimes never read in the default callback poll mode
 
+Implementation plan — [ExecPlan 23 · Route partition queues before rebalance assignment](../plans/23-route-partition-queues-before-rebalance-assignment.md)
+
 A consumer in the default callback poll mode can be assigned a partition and never
 be handed a record of it. Nothing reports it: the rebalance callback has named the
 partition, every poll returns records of the other partitions or a timeout, and

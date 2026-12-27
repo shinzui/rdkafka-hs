@@ -37,6 +37,8 @@ reviews:
 
 # A rebalance during an open transaction commits a batch twice
 
+Implementation plan — [ExecPlan 21 · Fence transactional offset sends across consumer rebalances](../plans/21-fence-transactional-offset-sends-across-consumer-rebalances.md)
+
 A worker that consumes, transforms and produces puts the offsets it has read into the
 transaction that holds its output, so that the output and the progress commit together
 or not at all. Kafka protects this against a worker that has lost its partitions: the

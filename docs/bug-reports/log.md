@@ -1,5 +1,9 @@
 # Bundle Update Log
 
+## 2026-12-27
+
+* **Update**: Linked BUG-1, BUG-2 and BUG-3 to ExecPlans 21, 22 and 23 respectively. All three remain reported.
+
 ## 2026-12-26
 
 * **Addition**: BUG-3 reports that a consumer in the default callback poll mode is sometimes handed nothing of a partition it was assigned, because librdkafka drops the start of the partition's fetching or the resume the rebalance callback asks for.
