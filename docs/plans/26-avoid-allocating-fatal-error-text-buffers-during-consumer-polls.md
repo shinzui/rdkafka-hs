@@ -10,6 +10,18 @@ provenance:
     model: "gpt-6.3-astra"
     harness: "codex-cli"
     at: 2026-12-27T23:05:07Z
+  reviews:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T23:36:04Z
+      verdict: "changes-requested"
+      note: "The release commands can reuse stale cell payloads, the idle check rounds away boundary failures, and the poll observer lacks an isolation procedure."
+  revisions:
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T23:36:04Z
+      mode: "update"
+      note: "Specify per-call native controls, exact allocation checks, cohort and payload verification, and the evidence needed to close IR-6."
 ---
 
 # Avoid allocating fatal error text buffers during consumer polls
@@ -32,9 +44,19 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 ## Surprises & Discoveries
 
+On 2026-12-27 a standalone C probe against linked librdkafka 2.15.0 queried a new consumer with `NULL, 0`, injected a fatal error with `rd_kafka_test_fatal_error`, read the code, requested text and read the code again. The diagnostic remained available. This checks the C interface only. The Haskell polling paths still need Milestone 1.
+
+```text
+version=2.15.0 healthy=0 set=0 code=82 full=82 repeated=82 text=test_fatal_error: plan26-check
+```
+
+The default idle benchmark calls only `pollMessage`. The verification suite also rounds each idle value before subtraction, and its controlled runs use separately published Linux executables. A local build alone cannot establish which code the controlled run measured.
+
 ## Decision Log
 
 On 2026-12-27, keep the existing safe foreign-call convention and split the code query from the diagnostic query. The request isolates the cost of allocating and decoding text. Changing how the runtime schedules calls to C or pursuing the remaining throughput difference would confound that comparison.
+
+On 2026-12-27, use a native argument check for each public API and the unrounded idle difference for the allocation budget. The first catches a missed call site. The second measures actual Haskell allocation, including a buffer allocated but never passed to C.
 
 ## Outcomes & Retrospective
 
@@ -42,77 +64,189 @@ On 2026-12-27, keep the existing safe foreign-call convention and split the code
 
 `pollMessage`, `pollMessageAttributed` and `pollMessageBatch` in `src/Kafka/Consumer.hs` all call `pollFatalError` before serving records. It discards the description returned by `rdKafkaFatalError` in `src/Kafka/Internal/RdKafka.chs`. That wrapper allocates `nErrorBytes`, initializes the first byte and calls `peekCText` even on success. The public `consumerFatalError` uses both fields and must keep the full wrapper. Other functions also use `nErrorBytes`.
 
-In `mori://confluentinc/librdkafka` (project-relative source paths, artifact URIs pending), `rd_kafka_fatal_error` in `src/rdkafka.c` reads the stored code, formatting text only on failure. `src/rdkafka_txnmgr.c` itself calls it with `NULL, 0`. Verify both healthy and raised-error paths against the linked library.
+In `mori://confluentinc/librdkafka` (paths relative to the Mori project root, source artifact URIs pending), `librdkafka/src/rdkafka.c` reads the stored code in `rd_kafka_fatal_error`. Only a raised error takes a read lock and calls `rd_snprintf`. `librdkafka/src/rdkafka_txnmgr.c` uses `NULL, 0` to request only the code. The header `librdkafka/src/rdkafka.h` also declares the test injection function.
 
-[ADR-6](../adr/consumer-fatal-errors-are-surfaced-in-band.md) requires persistent generic fatal results even when the async callback thread has drained the original error. [ADR-25](../adr/manual-sync-callback-polling-preserves-records.md) keeps copied records pending in sync mode. [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) requires message acquisition and cleanup to remain scoped together. [ADR-5](../adr/integration-tests-run-against-a-project-local-redpanda.md) provides the private broker. [ADR-2](../adr/release-validation-before-publication.md) requires proof from an immutable published release.
+[ADR-6](../adr/consumer-fatal-errors-are-surfaced-in-band.md) requires persistent generic fatal results even when the async callback thread has drained the original error. In sync mode the application serves callbacks itself. [ADR-25](../adr/manual-sync-callback-polling-preserves-records.md) keeps copied records pending in that mode. [ADR-22](../adr/async-consumers-require-a-threaded-runtime.md) requires a threaded runtime for async consumers and preserves ordinary sync batch rejection. [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) scopes message acquisition and cleanup together.
+
+[ADR-5](../adr/integration-tests-run-against-a-project-local-redpanda.md) provides the private broker. [ADR-10](../adr/release-coverage-requires-behavior-and-ownership-evidence.md) requires controls that detect the original fault and evidence tied to the tested sources. [ADR-2](../adr/release-validation-before-publication.md) separates complete candidate validation, publication and remote tag verification.
 
 ## Plan of Work
 
 ### Milestone 1 — Query the code and preserve the explanation
 
-In `src/Kafka/Internal/RdKafka.chs` add the internal wrapper below beside `rdKafkaFatalError`. Use `withForeignPtr` to retain the client, pass `nullPtr` and zero length to `rd_kafka_fatal_error` and convert the returned code with `cIntToEnum`. Give the inline call a distinct name such as `rdKafkaFatalErrorCodeRaw` in the c2hs directive that generates Haskell bindings from the C header. Do not allocate a buffer or decode text in this path. Keep the existing descriptive wrapper intact.
+In `src/Kafka/Internal/RdKafka.chs` add the following helper beside `rdKafkaFatalError`. The c2hs directive generates a safe Haskell call to C under a distinct name. Keep the existing descriptive wrapper intact, but move its “Cheap enough to call on every poll” comment to the code-only helper and qualify it as the healthy path.
 
-In `src/Kafka/Consumer.hs` change only the import and query used by `pollFatalError`. Map `RdKafkaRespErrNoError` to `Nothing` and every other code to `Just (KafkaResponseError RdKafkaRespErrFatal)`. Keep the check on each live poll before pending delivery, batch validation and queue reads. If [IR-5](../improvement-requests/5-make-destroying-a-consumer-safe-while-another-thread-polls-it.md) has added a shutdown check, retain it before any native access.
+```haskell
+rdKafkaFatalErrorCode :: RdKafkaTPtr -> IO RdKafkaRespErrT
+rdKafkaFatalErrorCode k =
+    withForeignPtr k $ \kPtr ->
+        cIntToEnum <$> {# call rd_kafka_fatal_error as rdKafkaFatalErrorCodeRaw #} kPtr nullPtr 0
+```
 
-Run the existing `fatal` group in `test-integration/Kafka/Integration/FatalErrorTest.hs` unchanged first. It starts a second consumer with the same static group identity so the broker excludes the first. Check repeated fatal results, attributed errors without origin, the async singleton batch and the concrete `RdKafkaRespErrFencedInstanceId` cause with nonempty text. Add a separate case for fatal priority over ordinary sync batch rejection and zero batch size. Verify a healthy consumer still reports `Nothing` from `consumerFatalError`.
+In `src/Kafka/Consumer.hs` import both wrappers. Change only the query in `pollFatalError` to bind the code directly. Preserve the mapping from `RdKafkaRespErrNoError` to `Nothing` and every other code to `Just (KafkaResponseError RdKafkaRespErrFatal)`. Keep this check before pending delivery, batch validation and queue reads. If [IR-5](../improvement-requests/5-make-destroying-a-consumer-safe-while-another-thread-polls-it.md) has added a shutdown check, retain it before any native access.
 
-Reuse the observer from [ExecPlan 25](25-make-consumer-destruction-safe-during-record-polls.md) if already present. Use a single test-only forwarding wrapper in `test-integration/cbits/message_ownership.c` with observations exposed via `test-integration/Kafka/MessageTestSupport.hs`. For the monitored client count null/zero and non-null/positive arguments to the real native function during individual public calls. Isolate application probes from background calls and keep counters disabled outside the fixture. Require a code probe and no text requests for each healthy poll, including attributed and batch calls. Show that the explicit diagnostic query still requests text. Temporarily restore the old query to prove the check detects it. Regenerate `docs/bindings.md` and review the inventory for the single underlying C symbol. Refresh affected test mappings in `docs/testing/coverage-matrix.json` following `docs/testing/coverage.md`.
+First run the unchanged `public-contract.fatal.async` and `public-contract.fatal.sync` cases in `test-integration/Kafka/Integration/FatalErrorTest.hs`. A second consumer with the same static group identity causes the broker to exclude the first. Both modes must report repeated generic fatal errors, an attributed error without topic, partition or offset, and the concrete `RdKafkaRespErrFencedInstanceId` with nonempty text on request. Async batches return a single fatal error.
+
+Add separate cases to the same group. Reuse the single `rd_kafka_fatal_error` observer from [ExecPlan 25](25-make-consumer-destruction-safe-during-record-polls.md) if present. Otherwise implement it in `test-integration/cbits/message_ownership.c` using `REAL` to forward every call unchanged, outside the mutex. In the existing `rd_kafka_new` wrapper in `test-integration/cbits/callback_lifetime.c`, follow the client-created hook pattern to capture the fixture's next successful consumer while armed. Clear the borrowed pointer before teardown. Expose bracketed controls in `test-integration/Kafka/MessageTestSupport.hs` independent of message-fault modes.
+
+Measure one public call at a time on this client. Use `APPLICATION_CALL` to exclude librdkafka's own calls. It cannot distinguish Haskell threads. The current callback loop calls `pollConsumerEvents'` without a fatal probe, so check a callback-only control for zero probes and reuse any application-thread filter added by Plan 25. Count null/zero, non-null/positive and invalid combinations separately under the mutex. Disable and reset on exceptions.
+
+On an empty assigned topic in each mode require at least one code query, zero text queries and zero invalid pairs per healthy poll. Check plain and attributed timeouts, an empty positive-size async batch and the usual sync `KafkaBadSpecification`. A separate `consumerFatalError` must request text and return `Nothing`. Run the new tests against the old query in an isolated build and require a text-request failure after successful compilation. Restore the fix and require them to pass.
+
+For priority, add a test-only C helper that calls `rd_kafka_test_fatal_error` on the live fixture with `RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID` and a distinctive reason. Keep the consumer alive through the call, use a safe foreign import and require successful injection. Keep the real broker fencing cases as the independent check.
+
+Before injection in sync mode, buffer a record via `pollConsumerEvents` with a bounded timeout. Use `withMessageFault 16` (observe a real sync record without changing it) and the `balanced 1` assertions from `test-integration/Kafka/Integration/PublicConsumerContractTest.hs` to establish acquisition and release. End that observation before injection. Each single-record API must report fatal ahead of the buffered copy. A positive-size sync batch and zero-size async batch must each return `[Left (KafkaResponseError RdKafkaRespErrFatal)]`. Recover the injected cause and reason afterwards. Use the existing fenced cleanup pattern.
 
 ### Milestone 2 — Measure idle allocation on a fixed candidate
 
-In `mori://shinzui/rdkafka-hs-kenshou` (all verification paths below are project-relative, artifact URIs pending), each cohort identifies a build with fixed dependencies. Set the same reachable candidate revision in `cohort/head.project` and `cohort/head.json`. Build `head` and `hw-baseline`, the comparison client, with matching compiler, native library, broker, runtime options and workload. Inspect each generated cohort identity and the run fingerprints. Rebuild after changing a pin. Verify a real idle group member with polls, no records and no poll errors.
+In `mori://shinzui/rdkafka-hs-kenshou` (all verification paths below are project-relative, artifact URIs pending), a cohort is a client build with fixed dependencies. Put the same reachable full candidate commit in `cohort/head.project` (`tag`) and `cohort/head.json` (`rdkafka-hs` source `rev`). Match the package version to the candidate's `rdkafka-hs.cabal`. Check the suite's `kenshou-rdkafka/kenshou-rdkafka.cabal` range before building. The current range is `>=1.1 && <1.2`. Refresh the source lock and rebuild whenever a descriptor changes.
 
-The suite's `scripts/bench-check.sh` currently expects `head` and `released` to exceed baseline by 6,000 to 11,000 bytes per poll. In the verification change, apply the new absolute difference check to fixed cohorts and retain the old expectation only for historical builds. Keep the metric and workload checks. Record the actual bytes per poll, difference, build identities and run paths. A drop in total process memory cannot establish this result.
+Measure `head` against `hw-baseline` on the same quiet machine with matching compiler, native library, broker version, runtime options and workload. The default `poll-idle-cost` in `kenshou-rdkafka/src/Kenshou/Suite/Rdkafka/Benchmark/Consume.hs` uses `pollInto` in `kenshou-rdkafka/src/Kenshou/Suite/Rdkafka/Benchmark/Kit.hs` to poll one record at a time in async mode. One unit is one idle poll. Require an absolute difference of at most 1,024 bytes per poll.
+
+Update `poll_allocation` in `scripts/bench-check.sh` and the current expectations in `docs/baseline-differences.md` alongside each pin change. Apply the new limit to `head` first. Keep the original signed excess above 6,000 and below 11,000 only for the historical `released` pin until it advances. Then require the new limit for both. Select the rule from the pinned build, never from the observed allocation. Compare raw positive numbers before rounding for display. Check both signs at 1,024 (pass) and 1,024.1 (fail). Keep the workload, native version and measurement checks.
 
 ### Milestone 3 — Measure the release draining a backlog
 
-After separately authorized publication, verify that the remote tag identifies the tested commit. Pin `cohort/released.project` and `cohort/released.json` to the published package at an index date containing it. Rebuild and verify the resolved identity. Repeat idle checks on the released build and drain with single-record polling. Confirm the actual payload size, record counts and absence of missing or unexpected records before interpreting measurements.
+Validate the complete release candidate, including its source distribution and downstream build, before any separately authorized publication. Afterwards fetch the remote tag, resolve it to a commit and compare it with the tested candidate. In the verification checkout pin `cohort/released.project` and `cohort/released.json` to that Hackage version with matching index dates containing it. Rebuild, repeat idle checks and measure a single-record drain with 1,024-byte values. The measured window excludes warm-up records.
+
+A controlled run uses a pair of machines called a cell. The local executable plans the workload. The driver runs the Linux executables described by `payloads/hw-baseline.json` and `payloads/released.json`. Refresh stale payloads before leasing the cell. Verify the descriptor digest, client source and version in each published identity against the intended cohort. Local Cabal builds and controlled Nix builds have different plan hashes.
 
 Repeat the comparison on a controlled driver with a separate private broker. Use the existing release policy, ten interleaved pairs in alternating order and matched native libraries. Report bytes per record, processor time and records per second for `drain-single`, plus the fixed-rate `end-to-end` comparison, including its 99th percentile latency. Retain intervals and policy verdicts even for remaining regressions. The old controlled drain measured 14,146 bytes per record on version 1.1.0.0. The exploratory buffer removal measured about 6,320 bytes on a different machine. Neither is release evidence for this change.
 
 ## Concrete Steps
 
-From the repository root enter `nix develop`. With Apple Container running, use the project-local Redpanda on port 39092. Run these after the wrapper change and repeat the tests on the release candidate.
+### Library checks
+
+From the repository root enter `nix develop` with Apple Container running. The integration recipe starts the private Redpanda on port 39092. Run the focused command before adding cases and again after adding them. Run the full checks on the fixed candidate.
 
 ```bash
+just test-it '--test-options=-p /fatal/'
 just bindings-inventory
 just bindings-check
-just test-it '--test-options=-p /fatal/'
 just test
 just test-it
+just coverage
 just docs-check
 ```
 
-From a fresh terminal enter the verification checkout and run the idle comparison. After publication repeat with `released` in place of `head`.
+Require passing normal and instrumented tests, including the named fencing cases. `scripts/binding-inventory.sh` deduplicates inline calls by C name and label, so expect one `rd_kafka_fatal_error` row in `docs/bindings.md` and possibly no diff. Check the actual arguments with the observer.
+
+Follow [the coverage guide](../testing/coverage.md) to map the four affected public functions to exact test names in `docs/testing/coverage-matrix.json`. Inspect `dist-coverage/evidence.json` and `dist-coverage/reports/misses.json` for the new wrapper and shifted source lines. Recheck affected classifications against the changed files before updating whole-file hashes. `just coverage` alone omits external qualification contexts. Only refresh fingerprints for behavior proved on this candidate. Report any outstanding supplemental evidence separately when running `just coverage-check`.
+
+### Idle comparison
+
+In a fresh terminal enter the verification checkout. Run the remaining commands inside its development shell, where each local scenario starts its own private broker.
 
 ```bash
 cd "$(mori path mori://shinzui/rdkafka-hs-kenshou)"
 nix develop
-for cohort in hw-baseline head; do
-  just build-cohort "$cohort"
+```
+
+After updating the pins set `candidate=head`. Repeat with `candidate=released` after publication. Build all three for `just bench-check`. Its separate `held_up` check assumes [BUG-2](../bug-reports/2-a-batch-poll-waits-a-fifth-of-a-second-for-the-callback-thread.md) still reproduces. If that changes, report it separately and preserve the focused idle evidence.
+
+```bash
+candidate=head
+(
+  set -e
+  just payload-lock "$candidate"
+  for cohort in hw-baseline head released; do
+    just build-cohort "$cohort"
+  done
+  just payload-check "$candidate"
+)
+```
+
+Proceed only after all builds and the payload check succeed.
+
+```bash
+just bench-check
+for cohort in hw-baseline "$candidate"; do
   just scenario "$cohort" rdkafka/client/benchmark/poll-idle-cost
 done
 ```
 
-For each `outcome=passed` line use the printed `run=` directory as `run`. Read the numeric metric from that run alone. The unit is one idle poll or one drained record, respectively.
+For the two focused runs require `outcome=passed` and `exit=0`. Set `baseline_run` and `candidate_run` to the respective printed `run=` paths. Compare runtime and broker settings and inspect the resolved client in each `dist-COHORT/cohort-identity.json`. The following check uses the exact identities and reports the signed difference before testing both limits.
 
 ```bash
-jq -e '.summaries.measurements.measurements.metrics["rts.alloc-bytes-per-unit"].value | numbers' "$run/run-result.json"
+jq -es --slurpfile base dist-hw-baseline/cohort-identity.json \
+  --slurpfile test "dist-$candidate/cohort-identity.json" '
+  def idle:
+    .summaries.measurements.measurements as $m |
+    .summaries.verdicts["poll-idle-cost"] as $v |
+    select(.outcome == "passed" and .failures == [] and
+      $m.grade == "benchmark" and $m.health == [] and $v.labels == [] and
+      $v.poll == "single" and $v.callbackPollMode == "async" and
+      $v.pollWaitMillis == 10 and $v.handicapNanos == 0 and
+      $v.groupMembers == 1 and $v.polls >= 800 and
+      $v.recordsSeen == 0 and $v.pollErrors == 0) |
+    $m.metrics["rts.alloc-bytes-per-unit"].value | numbers | select(. > 0);
+  select(length == 2 and .[0].cohort == $base[0] and .[1].cohort == $test[0] and
+    .[0].fingerprint.nativeLibraries.librdkafka != null and
+    .[0].fingerprint.nativeLibraries.librdkafka == .[1].fingerprint.nativeLibraries.librdkafka and
+    .[0].fingerprint.runtime == .[1].fingerprint.runtime) |
+  (.[0] | idle) as $b | (.[1] | idle) as $c |
+  {baseline: $b, candidate: $c, delta: ($c - $b)} |
+  ., (.delta >= -1024 and .delta <= 1024)
+' "$baseline_run/run-result.json" "$candidate_run/run-result.json"
 ```
 
-In the same checkout use the rebuilt published cohort for the release drain. Run the final two commands only with authorized controlled-machine access and matching published payloads for both builds. Verify their identities first. The explicit policy selects release thresholds instead of the local exploratory defaults.
+### Release drain and controlled comparison
+
+In the same verification shell after rebuilding `released`, run the default count of 20,000 warm-up and 1,000,000 measured records. Set `run` to this passing scenario's printed directory before running the second command.
 
 ```bash
-just build-cohort released
 just scenario released rdkafka/consumer/benchmark/drain-throughput \
   --set consumer.poll=single --set record.payload-bytes=1024
+
+jq -e --slurpfile release dist-released/cohort-identity.json '
+  .summaries.measurements.measurements as $m |
+  .summaries.verdicts["drain-throughput"] as $v |
+  select(.cohort == $release[0] and .outcome == "passed" and .failures == [] and
+    $m.grade == "benchmark" and $m.health == [] and $v.labels == [] and
+    $v.poll == "single" and $v.shape.payloadBytes == 1024 and
+    $v.fetchQueueBackoffMillis == 0 and $v.handicapNanos == 0 and
+    $v.sabotaged == false and $v.warmUpRecords == 20000 and
+    $v.steadyRecords == 1000000 and $v.storedByBrokers == 1020000 and
+    $v.taken.records == $v.storedByBrokers and $v.taken.strangers == 0 and
+    $v.taken.pollErrors == 0) |
+  $m.metrics["rts.alloc-bytes-per-unit"].value | numbers | ., (. > 0 and . < 7168)
+' "$run/run-result.json"
+```
+
+Each allocation check must print a measurement followed by `true` and exit zero. Missing output, a false result or a failed scenario cannot count.
+
+Only with authorization for uploads and paid cell time, follow the verification checkout's `README.md` section “Cell payloads”. Publishing requires a clean checkout, an x86_64 Linux builder and bucket write access. Run `just payload-publish released` for a stale or absent release payload and `just payload-publish hw-baseline` if the baseline also needs refreshing. Verify both identities before starting the cell. Expect the same clean suite revision and two successful checks.
+
+```bash
+jq '.harness' payloads/hw-baseline.json payloads/released.json
+for cohort in hw-baseline released; do
+  jq -e --slurpfile localBuild "dist-$cohort/cohort-identity.json" '
+    .cohortIdentity as $cell | $localBuild[0] as $build |
+    .harness.dirty == false and $cell.resolver == "nix" and
+    $cell.cohort == $build.cohort and $cell.descriptorSha256 == $build.descriptorSha256 and
+    ($cell.components | map(select(.id == "hw-kafka-client" or .id == "rdkafka-hs"))) ==
+    ($build.components | map(select(.id == "hw-kafka-client" or .id == "rdkafka-hs")))
+  ' "payloads/$cohort.json" || break
+done
+```
+
+Confirm the authorized cell is available, then run the two comparisons with the release policy.
+
+```bash
+just cell status --cell alpha
 POLICY=policies/rdkafka-release.json just cell-bench pair drain-single hw-baseline released 10
 POLICY=policies/rdkafka-release.json just cell-bench pair end-to-end hw-baseline released 10
 ```
 
+Keep both printed `comparison.json` files and their trials. Check `design=abba` (alternate which client runs first), ten pairs and only the cohort varying. Verify actual client identities, native versions and the 1,024-byte single-record drain from the trials. A policy regression can exit nonzero with a valid comparison. Run both workloads and distinguish that verdict from missing, invalid or inconclusive evidence.
+
 ## Validation and Acceptance
 
-AC-1 needs all three healthy poll paths free of a text buffer and an absolute idle difference of at most 1,024 bytes per poll. AC-2 requires the unchanged fatal tests and the full cause and description in both modes. AC-3 requires a published tag, strictly fewer than 7,168 bytes per 1,024-byte record on the released drain and a completed controlled comparison against `hw-baseline`. A batch average cannot substitute for the single-record drain. Record the tag, commit, cohort identities, run directories, raw measurements and controlled comparison in IR-6. Track any remaining throughput regression separately.
+**AC-1.** Require zero text-buffer allocations in the three healthy poll paths, verified by inspecting the code and the per-call controls. The pinned candidate's absolute idle difference from `hw-baseline` must be at most 1,024 bytes per poll.
+
+**AC-2.** Require the unchanged fencing cases and the priority checks to pass in both modes. Every live poll reports the generic fatal error first. The explicit diagnostic query still returns the underlying cause and description.
+
+**AC-3.** Require a verified published tag, strictly fewer than 7,168 bytes per 1,024-byte record on the released single-record drain and the completed controlled comparison against `hw-baseline`. Record the tag, commit, cohort identities, run directories, raw measurements and controlled comparison in IR-6. Track remaining throughput regressions separately.
 
 ## Idempotence and Recovery
 
@@ -126,3 +260,7 @@ rdKafkaFatalError :: RdKafkaTPtr -> IO (RdKafkaRespErrT, Text)
 ```
 
 Both wrappers live in `Kafka.Internal.RdKafka` and use the existing native symbol. Keep public types and dependency bounds unchanged. The first wrapper is for polling and the second remains the diagnostic path.
+
+## Revision note
+
+2026-12-27 — Added per-call controls and explicit checks of raw measurements, cohort identities and published payloads because the idle workload covers only one poll API and a local rebuild leaves the controlled executable unchanged.
