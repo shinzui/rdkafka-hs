@@ -7,6 +7,12 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ## [Unreleased]
 
+### Changed
+
+- Consumer polls check for fatal errors without allocating an 8 KiB text
+  buffer on every call. Use `consumerFatalError` to retrieve the cause and
+  description after a fatal poll.
+
 ## [1.1.0.0] - 2026-10-24
 
 ### Changed

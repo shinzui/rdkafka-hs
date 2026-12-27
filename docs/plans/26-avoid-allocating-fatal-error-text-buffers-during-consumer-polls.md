@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-27T23:36:04Z
       mode: "update"
       note: "Specify per-call native controls, exact allocation checks, cohort and payload verification, and the evidence needed to close IR-6."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T23:47:00Z
+      mode: "implement"
+      note: "Implement code-only consumer probes and verify diagnostic priority, coverage and pinned allocation."
 ---
 
 # Avoid allocating fatal error text buffers during consumer polls
@@ -42,9 +47,15 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 - [ ] A build fixed to the candidate commit allocates within 1,024 bytes per idle poll of the comparison client.
 - [ ] A published release allocates under 7,168 bytes per 1,024-byte record and has a repeated comparison on a controlled machine.
 
+The original two fencing cases passed before the edit. With the new tests and
+the original query, a separate build in `dist-plan26-control` failed both
+`probe async` and `probe sync` at `pollMessage text requests` (expected 0,
+observed 1). All six cases matching `/fatal/` passed with the code-only
+query. Full normal and mapped validation is in progress.
+
 ## Surprises & Discoveries
 
-On 2026-12-27 a standalone C probe against linked librdkafka 2.15.0 queried a new consumer with `NULL, 0`, injected a fatal error with `rd_kafka_test_fatal_error`, read the code, requested text and read the code again. The diagnostic remained available. This checks the C interface only. The Haskell polling paths still need Milestone 1.
+On 2026-12-27 a standalone C probe against linked librdkafka 2.15.0 queried a new consumer with `NULL, 0`, injected a fatal error with `rd_kafka_test_fatal_error`, read the code, requested text and read the code again. The diagnostic remained available. This checks the C interface only. Milestone 1 checks the Haskell paths independently.
 
 ```text
 version=2.15.0 healthy=0 set=0 code=82 full=82 repeated=82 text=test_fatal_error: plan26-check

@@ -20,6 +20,7 @@ import Control.Monad (forM_, replicateM, void)
 import Data.Map qualified as Map
 import Data.Text qualified as Text
 import Kafka.Consumer
+import Kafka.MessageTestSupport
 import Kafka.TestEnv
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
@@ -31,7 +32,9 @@ tests env =
     testGroup
       "fatal"
       [ testCase "async" (fencedStaticMember env CallbackPollModeAsync),
-        testCase "sync" (fencedStaticMember env CallbackPollModeSync)
+        testCase "sync" (fencedStaticMember env CallbackPollModeSync),
+        testCase "probe async" (probePolls env "fatal-probe-async" CallbackPollModeAsync),
+        testCase "probe sync" (probePolls env "fatal-probe-sync" CallbackPollModeSync)
       ]
 
 fatal :: KafkaError
@@ -50,13 +53,6 @@ fencedStaticMember env mode = do
   withTopic env ("fatal-" <> label) 1 $ \topic producer -> do
     produceTo producer topic 0 "active-member"
     let acquireA = newConsumer props (topics [topic] <> offsetReset Earliest) >>= either throwIO pure
-        releaseFenced consumer =
-          ( closeConsumer consumer >>= \case
-              Nothing -> pure ()
-              Just err | err == fatal -> pure ()
-              Just err -> throwIO err
-          )
-            `finally` destroyConsumer consumer
     bracket acquireA releaseFenced $ \a -> do
       first <- pollMessage a (Timeout 10000) >>= either throwIO pure
       (crTopic first, crPartition first, crOffset first, crValue first) @?= (topic, PartitionId 0, Offset 0, Just "active-member")
@@ -106,3 +102,53 @@ awaitFatal a b = loop
           void (pollMessage b (Timeout 200))
           threadDelay 50000
           loop
+
+releaseFenced :: KafkaConsumer -> IO ()
+releaseFenced consumer =
+  ( closeConsumer consumer >>= \case
+      Nothing -> pure ()
+      Just err | err == fatal -> pure ()
+      Just err -> throwIO err
+  )
+    `finally` destroyConsumer consumer
+
+-- Start with an empty assignment so the timeout checks cannot consume the
+-- record used later to prove that fatal state takes priority over pending data.
+probePolls :: TestEnv -> Text.Text -> CallbackPollMode -> Assertion
+probePolls env label mode = withTopic env label 1 $ \topic producer -> do
+  let props = brokersList (teBrokers env) <> groupId (makeGroupId env label) <> noAutoCommit <> callbackPollMode mode
+      acquire = newAssignedConsumer props >>= either throwIO pure
+      timedOut = KafkaResponseError RdKafkaRespErrTimedOut
+      wait = Timeout 10
+  withFatalConsumer acquire releaseFenced $ \consumer -> do
+    assign consumer [TopicPartition topic (PartitionId 0) PartitionOffsetBeginning] >>= (@?= Nothing)
+    -- The observer excludes library calls but sees every Haskell thread.
+    checkFatalProbe "callbacks" NoQuery (pollConsumerEvents consumer (Just wait))
+    checkFatalProbe "pollMessage" CodeOnly (pollMessage consumer wait) >>= (@?= Left timedOut)
+    checkFatalProbe "pollMessageAttributed" CodeOnly (pollMessageAttributed consumer wait)
+      >>= (@?= Left (ConsumerMessageError timedOut Nothing Nothing Nothing))
+    batch <- checkFatalProbe "pollMessageBatch" CodeOnly (pollMessageBatch consumer wait (BatchSize 1))
+    case mode of
+      CallbackPollModeAsync -> batch @?= []
+      CallbackPollModeSync -> batch @?= [Left (KafkaBadSpecification "Calling pollMessageBatch while CallbackPollMode is set to CallbackPollModeSync.")]
+    checkFatalProbe "healthy diagnostic" WithText (consumerFatalError consumer) >>= (@?= Nothing)
+
+    size <- case mode of
+      CallbackPollModeAsync -> pure (BatchSize 0)
+      CallbackPollModeSync -> do
+        produceTo producer topic 0 "pending"
+        withMessageFault 16 $ do
+          pollConsumerEvents consumer (Just (Timeout 10000))
+          balanced 1
+        pure (BatchSize 1)
+
+    let reason = "fatal poll priority"
+    injectFatal reason
+    pollMessage consumer wait >>= (@?= Left fatal)
+    pollMessageAttributed consumer wait >>= (@?= Left (ConsumerMessageError fatal Nothing Nothing Nothing))
+    pollMessageBatch consumer wait size >>= (@?= [Left fatal])
+    checkFatalProbe "fatal diagnostic" WithText (consumerFatalError consumer) >>= \case
+      Just (cause, description) -> do
+        cause @?= KafkaResponseError RdKafkaRespErrFencedInstanceId
+        assertBool "missing injected reason" (Text.pack reason `Text.isInfixOf` description)
+      Nothing -> assertFailure "injected fatal error was lost"

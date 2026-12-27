@@ -246,12 +246,6 @@ withRecords testEnv label mode action = withTopic testEnv ("message-owner-" <> s
   where
     safeLabel = Text.replace " " "-" (Text.pack label)
 
-balanced :: Int -> IO ()
-balanced count = do
-  messageStat 1 >>= (@?= count)
-  messageStat 2 >>= (@?= count)
-  messageStat 5 >>= (@?= 0)
-
 bounded :: IO a -> IO a
 bounded action = timeout 10000000 action >>= maybe (assertFailure "message worker timed out") pure
 

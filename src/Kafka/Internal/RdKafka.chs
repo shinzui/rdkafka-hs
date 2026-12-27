@@ -992,6 +992,13 @@ newRdKafkaT owner kafkaType confPtr = mask_ $
 {#fun rd_kafka_set_log_level as ^
   {`RdKafkaTPtr', `Int'} -> `()' #}
 
+-- | Query just the code on every consumer poll. On a healthy client
+-- librdkafka only reads an atomic value. Leave the text for 'rdKafkaFatalError'.
+rdKafkaFatalErrorCode :: RdKafkaTPtr -> IO RdKafkaRespErrT
+rdKafkaFatalErrorCode k =
+    withForeignPtr k $ \kPtr ->
+        cIntToEnum <$> {# call rd_kafka_fatal_error as rdKafkaFatalErrorCodeRaw #} kPtr nullPtr 0
+
 -- | Returns the error code and human readable description of the fatal error
 -- that was previously raised on this client, or 'RdKafkaRespErrNoError' (and an
 -- empty description) if no fatal error has been raised.
@@ -1001,10 +1008,6 @@ newRdKafkaT owner kafkaType confPtr = mask_ $
 -- librdkafka additionally propagates the fact that a fatal error was raised as
 -- a consumer error carrying the generic code @RD_KAFKA_RESP_ERR__FATAL@; this
 -- call is how the /original/ cause behind that generic wrapper is recovered.
---
--- Cheap enough to call on every poll: when no fatal error has been raised the C
--- implementation performs a single atomic read and returns, taking no locks and
--- writing nothing to the buffer.
 rdKafkaFatalError :: RdKafkaTPtr -> IO (RdKafkaRespErrT, Text)
 rdKafkaFatalError k =
     allocaBytes nErrorBytes $ \charPtr -> do

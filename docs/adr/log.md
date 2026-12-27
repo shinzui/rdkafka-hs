@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Update**: Clarify ADR-6 on code-only fatal checks, poll priority and on-demand diagnostics.
+
 ## 2026-10-25
 * **Update**: Record complete evidence gate, exact runtime reuse proofs, package project isolation and all-kind native header-retention oracle.
 * **Update**: Require native test observers to distinguish live allocations when addresses are reused.

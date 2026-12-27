@@ -32,6 +32,65 @@ static int application_call(void *caller) {
 }
 #define APPLICATION_CALL application_call(__builtin_extract_return_addr(__builtin_return_address(0)))
 
+/* Independent of message faults. The serial fixture borrows one consumer
+ * from construction until just before close. Observe only one call at a time. */
+static rd_kafka_t *fatal_client;
+static int capture_consumer, observing, code_queries, text_queries, invalid_queries;
+
+void rdkafka_hs_test_fatal_capture(int armed) {
+  pthread_mutex_lock(&lock);
+  capture_consumer = armed;
+  fatal_client = NULL;
+  pthread_mutex_unlock(&lock);
+}
+
+void rdkafka_hs_fatal_client_created(rd_kafka_type_t type, rd_kafka_t *client) {
+  if (type != RD_KAFKA_CONSUMER || !client) return;
+  pthread_mutex_lock(&lock);
+  if (capture_consumer) {
+    fatal_client = client;
+    capture_consumer = 0;
+  }
+  pthread_mutex_unlock(&lock);
+}
+
+void rdkafka_hs_test_fatal_observe(int active) {
+  pthread_mutex_lock(&lock);
+  observing = active;
+  code_queries = text_queries = invalid_queries = 0;
+  pthread_mutex_unlock(&lock);
+}
+
+void rdkafka_hs_test_fatal_counts(int *code, int *text, int *invalid) {
+  pthread_mutex_lock(&lock);
+  *code = code_queries;
+  *text = text_queries;
+  *invalid = invalid_queries;
+  pthread_mutex_unlock(&lock);
+}
+
+rd_kafka_resp_err_t rd_kafka_fatal_error(rd_kafka_t *client, char *text, size_t size) {
+  REAL(rd_kafka_fatal_error);
+  if (APPLICATION_CALL) {
+    pthread_mutex_lock(&lock);
+    if (observing && client == fatal_client) {
+      if (!text && !size) ++code_queries;
+      else if (text && size) ++text_queries;
+      else ++invalid_queries;
+    }
+    pthread_mutex_unlock(&lock);
+  }
+  return real(client, text, size);
+}
+
+int rdkafka_hs_test_inject_fatal(const char *reason) {
+  pthread_mutex_lock(&lock);
+  rd_kafka_t *client = fatal_client;
+  pthread_mutex_unlock(&lock);
+  if (!client) return RD_KAFKA_RESP_ERR__INVALID_ARG;
+  return rd_kafka_test_fatal_error(client, RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID, reason);
+}
+
 void rdkafka_hs_test_messages_begin(int value) {
   pthread_mutex_lock(&lock);
   enabled = 1; mode = value; released = count = 0;
