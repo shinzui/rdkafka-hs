@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Update**: IR-6 gains the comparison repeated on a controlled machine: under the release policy of mori://shinzui/rdkafka-hs-kenshou a drain with pollMessage regresses by 25.3% in records a second, 26.1% in processor time and 193.6% in bytes a record, and the fixed-rate end-to-end workload by 48.0% in bytes a record alone.
+
 ## 2026-12-26
 
 * **Addition**: IR-6 requests that the consumer's polls ask for a raised fatal error without the 8 KiB text buffer they allocate on every call.
