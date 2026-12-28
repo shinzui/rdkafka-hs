@@ -44,7 +44,7 @@ When records are already waiting, an application should be able to read a full b
 ## Progress
 
 - [x] 2026-12-28. All 8,000 deliveries were confirmed. With 7,999 queued, twenty full batches passed identity and ordering checks. Only latency failed at 209.817 ms.
-- [ ] The async loop waits outside the shared lock and the upper middle time is at most 50 ms in each of three fresh runs.
+- [x] 2026-12-28. Moving the delay outside the lock reduced the upper middle time to 2.290, 2.119 and 2.440 ms in fresh groups. The rollback reproduced the failure at 209.407 ms.
 - [ ] Background callbacks progress without spinning, batch work excludes callbacks, and teardown and existing polling contracts pass their regression checks.
 
 ## Surprises & Discoveries
@@ -61,11 +61,22 @@ On 2026-12-28, preserve the per-read lock and shutdown checks from Plan 25. Chan
 
 The original loop took 205.547 / 209.817 / 212.750 ms (minimum / upper middle / maximum). An earlier baseline with the same depth and twenty full batches, checking the records after the last call, took 204.409 / 208.621 / 214.271 ms. Both failed only on latency.
 
+Every comparison below returned twenty full batches with zero errors and contiguous offsets. The three times in each row are milliseconds.
+
+```text
+Schedule             Depth    Minimum    Upper middle    Maximum
+First repair          5999      2.182           2.366      2.961
+Blocking rollback     7999    203.218         209.407    213.263
+Restored run 1        5999      2.027           2.290      3.510
+Restored run 2        3999      2.041           2.119      3.216
+Restored run 3        3999      2.242           2.440      3.594
+```
+
 ## Context and Orientation
 
 A Kafka partition is an ordered stream of records. A consumer group assigns partitions to members and redistributes them in a rebalance. In the default asynchronous mode, the native library routes records to a separate message queue. A background thread polls the consumer queue for events such as assignment and revocation. [ADR-22](../adr/async-consumers-require-a-threaded-runtime.md) requires a threaded runtime for this mode. Synchronous consumers serve callbacks in application calls, preserve copied results under [ADR-25](../adr/manual-sync-callback-polling-preserves-records.md) and reject batch polling.
 
-In `src/Kafka/Internal/Setup.hs`, `kcfgCallbackPollStatus` is an `MVar`, a single slot holding enabled or disabled status. Taking the slot locks out other users until it is returned. In `src/Kafka/Consumer.hs`, `newConsumer` starts `runConsumerLoop` with a 100 ms timeout. `withCallbackPollEnabled` holds the slot while `pollConsumerEvents'` waits in `rdKafkaConsumerPoll`. A positive-size async `pollMessageBatch` that passes validation takes the same slot for `pollConsumerEvents c Nothing` and again via `whileNoCallbackRunning` for each native read, copy and release. The background thread can reacquire the slot between those steps. Native `rd_kafka_q_serve_rkmessages` stops when its array fills.
+In `src/Kafka/Internal/Setup.hs`, `kcfgCallbackPollStatus` is an `MVar`, a single slot holding enabled or disabled status. Taking the slot locks out other users until it is returned. Before this change in `src/Kafka/Consumer.hs`, `newConsumer` started `runConsumerLoop` with a 100 ms timeout. `withCallbackPollEnabled` held the slot while `pollConsumerEvents'` waited in `rdKafkaConsumerPoll`. A positive-size async `pollMessageBatch` that passes validation takes the same slot for `pollConsumerEvents c Nothing` and again via `whileNoCallbackRunning` for each native read, copy and release. The background thread can reacquire the slot between those steps. Native `rd_kafka_q_serve_rkmessages` stops when its array fills.
 
 [ADR-1](../adr/consumer-queue-and-teardown-ownership.md) requires `destroyConsumer` to stop admitting record polls, drain those already admitted, disable callback polling under the slot, release the queue and finalize the client. Serialize graceful `closeConsumer` with application polls. [ADR-6](../adr/consumer-fatal-errors-are-surfaced-in-band.md) gives fatal errors priority on admitted calls. [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) keeps every native message owned until cleanup, including on cancellation. [ADR-19](../adr/rebalance-actions-check-and-release-native-errors.md) makes `RebalanceAssign` and `RebalanceRevoke` signals of successful native actions. [ADR-15](../adr/native-clients-own-persistent-haskell-callback-bridges.md) contains exceptions inside callbacks, so send observations to the test thread for assertions. Use the private broker from [ADR-5](../adr/integration-tests-run-against-a-project-local-redpanda.md).
 

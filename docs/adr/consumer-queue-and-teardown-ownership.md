@@ -2,7 +2,7 @@
 type: Architecture Decision Record
 title: Consumer queue and teardown ownership
 description: Manual assignment shares subscription queue routing, and destroyConsumer synchronously stops polling, releases queue references and destroys the client without a graceful group close.
-timestamp: 2026-12-28T06:05:27Z
+timestamp: 2026-12-28T18:33:51Z
 generated:
   by: codex-cli/gpt-6-astra
   at: "2026-10-22T00:05:10Z"
@@ -82,6 +82,16 @@ message cleanup and never needs the lifecycle lock. A cancelled destroyer
 leaves admission closed and a later one can still observe the signal.
 Neither the callback lock nor a caller's full timeout can block this signal
 during an ordinary idle read.
+
+[Plan 22](../plans/22-remove-idle-callback-waits-from-batch-polling.md)
+keeps the async loop's zero-time poll and message cleanup under the callback
+lock. The thread sleeps for 100 ms after releasing it and checks for disabled
+polling under the lock before using the client again. Teardown can therefore
+release the client during the sleep. A callback arriving then may wait until
+the next poll. A positive-size async batch first serves ready callbacks and
+holds the same lock through each native read, copy and cleanup. Waiting for
+events under that lock in the background delayed a ready batch twice, once
+at each acquisition.
 
 The flag takes priority over fatal checks, mode and size validation on new
 calls. Idle and refused polls return `KafkaResponseError RdKafkaRespErrState`

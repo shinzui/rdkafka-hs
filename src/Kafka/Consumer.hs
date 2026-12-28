@@ -90,7 +90,7 @@ where
 import Kafka.Internal.CallbackOwner (releaseUnattachedCallbacks)
 
 import Control.Arrow (left, (&&&))
-import Control.Concurrent (forkIO, modifyMVar, modifyMVarMasked_, rtsSupportsBoundThreads, withMVar)
+import Control.Concurrent (forkIO, modifyMVar, modifyMVarMasked_, rtsSupportsBoundThreads, threadDelay, withMVar)
 import Control.Exception (bracket, finally, mask, mask_, onException)
 import Control.Monad (forM_, unless, void, when)
 import Control.Monad.IO.Class (MonadIO (liftIO))
@@ -204,7 +204,7 @@ newConsumer props (Subscription ts tp)
                   case subscribeError of
                     Nothing -> do
                       when (effectiveCallbackPollMode props == CallbackPollModeAsync) $
-                        runConsumerLoop kafka (Just $ Timeout 100)
+                        runConsumerLoop kafka
                       return (Right kafka)
                     Just err -> do
                       _ <- closeConsumer kafka `finally` destroyConsumer kafka
@@ -864,14 +864,17 @@ redirectCallbacksPoll :: KafkaConsumer -> IO (Maybe KafkaError)
 redirectCallbacksPoll (KafkaConsumer (Kafka k) _) =
   kafkaErrorToMaybe . KafkaResponseError <$> rdKafkaPollSetConsumer k
 
-runConsumerLoop :: KafkaConsumer -> Maybe Timeout -> IO ()
-runConsumerLoop k timeout =
+-- Poll and clean up under the callback lock, then sleep outside it so an
+-- idle consumer never holds up a ready batch. Recheck before each native
+-- call because teardown can disable polling while this thread sleeps.
+runConsumerLoop :: KafkaConsumer -> IO ()
+runConsumerLoop k =
   when rtsSupportsBoundThreads $ void $ forkIO go
   where
     go = do
-      st <- withCallbackPollEnabled k (pollConsumerEvents' k timeout)
+      st <- withCallbackPollEnabled k (pollConsumerEvents' k Nothing)
       case st of
-        CallbackPollEnabled -> go
+        CallbackPollEnabled -> threadDelay 100000 >> go
         CallbackPollDisabled -> pure ()
 
 whileNoCallbackRunning :: KafkaConsumer -> IO a -> IO a
@@ -898,7 +901,7 @@ withCallbackPollEnabled k f = do
 -- still free them. The returned foreign pointer carries no finalizer, so
 -- dropping it without calling 'rdKafkaMessageDestroy' leaks the underlying C
 -- message; before this was fixed, every consumer error and every raced record
--- leaked, on a loop that runs every 100 ms.
+-- leaked on each iteration of the background loop.
 --
 -- Discarding a returned consumer error costs no observability: fatal errors are
 -- reported in-band by 'pollMessage' and 'pollMessageBatch', which read

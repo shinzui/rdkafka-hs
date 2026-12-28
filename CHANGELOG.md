@@ -9,6 +9,8 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ### Fixed
 
+- Ready async batches no longer wait for the background callback thread's
+  100 ms idle delay.
 - `destroyConsumer` now waits for record polls to release their native
   resources. Idle and subsequent polls report `RdKafkaRespErrState`.
 

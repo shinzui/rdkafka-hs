@@ -157,9 +157,12 @@ librdkafka reports rebalances, offset commits, errors, logs and statistics
 through callbacks, which run only while something polls the client. A consumer
 has one of two callback poll modes, set with `callbackPollMode`:
 
-- `CallbackPollModeAsync` (the default): a background thread polls every
-  100 ms to serve callbacks, and records are redirected to a separate queue
-  that `pollMessage` reads. Callbacks keep running while the application is
+- In `CallbackPollModeAsync` (the default), a background thread polls with
+  zero timeout and then sleeps for 100 ms outside the lock shared with
+  `pollMessageBatch`. Events arriving during the sleep may wait until the
+  next poll. A ready batch can proceed during the sleep but must wait for
+  any running callback. Both record polling APIs read from a separate
+  queue. Callbacks keep running while the application is
   busy, so librdkafka's `max.poll.interval.ms` cannot detect an application
   that has stopped polling.
 - `CallbackPollModeSync`: callbacks run inside the application's own

@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-28
+
+* **Update**: ADR-1 keeps the async callback delay outside the lock and requires a fresh enabled check before native access.
+
 * **Update**: Record poll admission and drain before destruction in ADR-1, limit fatal priority to live polls in ADR-6 and clarify message ownership across retries in ADR-18.
 
 ## 2026-12-27
