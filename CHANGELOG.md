@@ -16,6 +16,8 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ### Changed
 
+- Consumer polls copy ASCII topic names without an intermediate character
+  list and avoid runtime handoffs when reading topic names and timestamps.
 - Async batch polls can return a partial batch before the full timeout.
 
 ## [1.1.0.1] - 2026-12-27

@@ -63,6 +63,8 @@ The December 28 cell results record one capability at process startup. The seale
 
 ## Decision Log
 
+On 2026-12-28, drop the queue experiment. Its five pairs cost an extra 145 CPU ns/record (95% interval +58 to +232) despite saving 126 bytes. Keep the two bounded field accesses in [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) on the faster calling convention after confirming a 599–1,025 ns/record saving against the checkout. Preserve safe polling, diagnostic and header calls. Measure the combined build independently.
+
 On 2026-12-28, follow the failed idle checks with the queue experiment. Also isolate the scheduler cost of reading borrowed topic and timestamp fields. On librdkafka 2.15.0 these are bounded field accesses. The fatal query, header parsing and all potentially blocking or callback-capable calls must stay safe.
 
 On 2026-12-28, test the conversion of a borrowed topic name first. All three polling threads showed UTF-8 decoder frames. The sampled stacks did not isolate the pending-buffer update. The generated binding reads a list of characters and `readTopic` packs it back into text on every record. Both clients do this, so a saving here can offset a regression without explaining its origin. Preserve the original foreign decoder on non-ASCII input.

@@ -878,7 +878,9 @@ instance Storable RdKafkaTimestampTypeT where
 {#fun rd_kafka_message_timestamp as rdKafkaReadTimestamp'
     {castPtr `Ptr RdKafkaMessageT', `RdKafkaTimestampTypeTPtr'} -> `CInt64T' cIntConv #}
 
-{#fun rd_kafka_message_timestamp as ^
+-- This accessor reads only the borrowed message and writes the timestamp type.
+-- It cannot block or call Haskell. Keep the owner alive through the copy.
+{#fun unsafe rd_kafka_message_timestamp as ^
     {`RdKafkaMessageTPtr', `RdKafkaTimestampTypeTPtr'} -> `CInt64T' cIntConv #}
 
 {#fun rd_kafka_offsets_for_times as rdKafkaOffsetsForTimes
@@ -1120,7 +1122,9 @@ peekTopicName ptr = do
     bytes <- BS.packCString ptr
     maybe (peekCText ptr) pure (Text.decodeASCII' bytes)
 
-{#fun rd_kafka_topic_name as ^
+-- This accessor returns a field of the borrowed topic.
+-- It cannot block or call Haskell. Keep the owner alive through the copy.
+{#fun unsafe rd_kafka_topic_name as ^
     {`RdKafkaTopicTPtr'} -> `Text' peekTopicName* #}
 
 {#fun rd_kafka_topic_new as ^

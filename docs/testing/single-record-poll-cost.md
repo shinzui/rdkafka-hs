@@ -13,12 +13,18 @@ Each row below covers five interleaved pairs. The three columns show the **secon
 | hw-baseline → released | +574 [434, 713] | −119,514 [−139,352, −99,676] | +382 [356, 407] |
 | released → before27 | +121 [−58, 300] | −33,958 [−61,633, −6,283] | +717 [697, 738] |
 | before27 → after27 (topic only) | −448 [−608, −288] | +82,448 [53,844, 111,052] | −2,458 [−2,484, −2,432] |
+| before27 → queue27 | +145 [58, 232] | −15,490 [−30,001, −979] | −126 [−144, −107] |
+| before27 → leaf27 | −812 [−1,025, −599] | +138,379 [111,418, 165,340] | −4 [−17, 8] |
 
 ## What changed
 
 The generated topic accessor used `peekCString` to decode a list of characters, then `readTopic` packed that list into `Text`. This happens even when the application does nothing with the topic. The isolated change in `f4a34bd` copies the bytes within the existing message bracket and decodes ASCII directly. Other bytes still use the existing foreign encoding. This shared decoder also serves producer reports. The drain times only consumption, after preloading. Topic length affects the saving.
 
 The polling thread lost its sampled decoder frames. In the uninstrumented trials mean CPU fell from 3,650 to 3,203 ns/record and throughput rose from 442,964 to 525,412 records/s. Both historical clients used the character list. The differential establishes a saving on the current checkout and leaves the cause of the historical difference unresolved.
+
+The isolated queue trial (`736ea47` in a disposable clone) selected the queue once after checking for fatal errors and skipped the pending buffer when a separate queue existed. Only the synchronous branch of `pollConsumerEvents'` appends copies. The queue is installed before the callback loop starts. Immediate destruction drains admitted polls before releasing it, whereas graceful close still requires caller serialization. This edit saved some allocation but increased CPU and reduced throughput, so it was discarded.
+
+The accessor trial (`dd031c7` in a disposable clone) changed the calling convention for the two bounded native field reads as one experiment. The generated imports confirm that the fatal query, header parsing and both queue operations remain safe. [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) records the lifetime constraints. The reduction in `threadPaused` samples is consistent with fewer runtime handoffs. Only the uninstrumented pairs quantify the saving. These figures cannot separate the two field reads or be added to the decoder saving to predict the combined result.
 
 ## Profiles
 
@@ -30,6 +36,8 @@ The sampling copy wrote markers immediately around the measured loop. Each two-s
 | released.e1Egbd | 364 | 173 | 17 | 10 | 34 | 45 | 1379/1456 | 5735/5824 |
 | profileBefore27.GNhtml | 374 | 167 | 18 | 5 | 25 | 57 | 1433/1496 | 5539/5610 |
 | profile-after27.FGtW3a | 372 | 207 | 19 | 0 | 17 | 22 | 1406/1488 | 5090/5207 |
+| profile-queue27.c3k4Vd | 305 | 151 | 10 | 8 | 32 | 43 | 1166/1220 | 4512/4575 |
+| profile-leaf27.UJbBQd | 212 | 74 | 12 | 11 | 20 | 28 | 781/848 | 3105/3180 |
 
 ## Reproduction and identity
 
