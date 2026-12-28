@@ -223,7 +223,16 @@ rejectionTests getFixture =
            offset <- bracket (newProducer fixture "writer") releaseProducer $ \producer -> publish producer (secureRecord topic)
            bracket (C.newAssignedConsumer (props "reader" "forbidden-security-group") >>= either throwIO pure) releaseConsumer $ \consumer -> do
              C.assign consumer [C.TopicPartition topic (PartitionId 0) (C.PartitionOffset (C.unOffset offset))] >>= (@?= Nothing)
-             record <- C.pollMessage consumer (Timeout 10000) >>= either throwIO pure
+             -- FindCoordinator and the assigned partition fetch can finish
+             -- in either order. librdkafka queues the group denial once,
+             -- even though this identity is allowed to read the topic.
+             record <-
+               bounded "missing record for denied group" $
+                 C.pollMessage consumer (Timeout 10000) >>= \case
+                   Left (KafkaResponseError C.RdKafkaRespErrGroupAuthorizationFailed) ->
+                     C.pollMessage consumer (Timeout 10000) >>= either throwIO pure
+                   other -> either throwIO pure other
+             (C.crTopic record, C.crPartition record, C.crOffset record) @?= (topic, PartitionId 0, offset)
              -- A denied FindCoordinator leaves no coordinator for the native
              -- synchronous commit. Assert that exact result and the broker's
              -- exact authorization audit, rather than guessing GROUP_AUTH.
