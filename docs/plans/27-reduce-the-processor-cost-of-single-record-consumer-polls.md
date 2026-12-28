@@ -41,14 +41,20 @@ A service that calls `pollMessage` once per record should drain a backlog faster
 
 ## Progress
 
-- [ ] Matched profiles and a controlled change isolate a measurable cost in the single-record path.
+- [x] 2026-12-28 — Matched profiles and five uninstrumented pairs isolated the topic-name conversion. Removing the intermediate character list saved 448 CPU ns/record (95% interval 288–608) and 2,458 bytes/record. [Measurements](../testing/single-record-poll-cost.md) separate that shared cost from the original regression.
 - [ ] The optimized candidate improves the measured path while preserving errors, ownership, shutdown and both allocation limits.
 - [ ] The verified published package passes throughput, processor time and allocation policy in ten interleaved pairs, with all trial identities and intervals retained.
 
 Use `de4d9683c71142110526b5844cda71329aa24c2c` for `before27` on every restart. Its Git archive has SHA-256 `5756dd7d7abb3f1dd4423538dacd8d8faaf7ab2f994765c1a9ea1377f8dac409`.
 
+The first candidate `after27` is the decoder alone at `f4a34bd`. Its drain passed allocation but the default idle comparison failed twice. Use fresh names for later trials and any combined candidate.
+
 
 ## Surprises & Discoveries
+
+[FRIC-2](../friction-log/2-local-poll-comparisons-share-a-cohort-plan-hash.md) explains why the local series need a replay. The suite uses the package plan hash for the varying cohort. This ignores a change between local archives with the same package versions and flags. All ten trials were usable. The local control comparison holds the plan hash fixed and the independent digest checks below establish which executable ran.
+
+The idle sampler reads cumulative allocation at garbage collections. In the first comparison the baseline advanced once during measurement and the decoder build twice, the second time at 27 seconds from sampler start in a window ending near 28 seconds. An idle poll never decodes a topic. Compare identical default scenarios again after reducing work common to empty and successful polls.
 
 On 2026-12-28 the local five-pair comparison reproduced the historical CPU gap at +574 ns/record (95% interval +434 to +713). The checkout then added 717 bytes/record over the release, but its CPU interval of −58 to +300 ns/record did not establish a change. The published descriptors resolve different versions of `network`. The checkout and candidate share the release's version.
 
@@ -56,6 +62,8 @@ The December 28 cell results record one capability at process startup. The seale
 
 
 ## Decision Log
+
+On 2026-12-28, follow the failed idle checks with the queue experiment. Also isolate the scheduler cost of reading borrowed topic and timestamp fields. On librdkafka 2.15.0 these are bounded field accesses. The fatal query, header parsing and all potentially blocking or callback-capable calls must stay safe.
 
 On 2026-12-28, test the conversion of a borrowed topic name first. All three polling threads showed UTF-8 decoder frames. The sampled stacks did not isolate the pending-buffer update. The generated binding reads a list of characters and `readTopic` packs it back into text on every record. Both clients do this, so a saving here can offset a regression without explaining its origin. Preserve the original foreign decoder on non-ASCII input.
 
@@ -232,6 +240,23 @@ compare_poll_trials hw-baseline "$trial"
 ```
 
 Save each printed `comparison.json` and its run directories, including nonzero verdicts. Require five complete pairs with passing scenarios and healthy measurements. In the CPU metric, `delta` is candidate minus baseline in ns/record. In throughput it is baseline minus candidate in records/s. A negative interval entirely below zero supports an improvement. If the CPU interval spans zero, repeat with longer matched windows or leave the effect unresolved. Check throughput and allocation for offsetting costs. The exploratory policy can pass an unchanged build. Its verdict alone cannot establish a saving.
+
+For two local builds only, save the output of one series as `$work/pairs.log`. When comparison rejects the cohort axis after all ten runs pass, check that both identities have the same `planHash`. Check each arm's exact cohort JSON, its source directory and archive hash, and its `fingerprint.kenshou.executableSha256` against the actual executable. Require different source and executable hashes between arms. Replay those ten directories without modifying results or the policy. In Bash, set `trial` to the candidate and run the following from the scratch suite.
+
+```bash
+args=()
+while read -r arm rest; do
+  case "$arm" in
+    baseline|candidate) args+=("--$arm" "${rest##*run=}") ;;
+  esac
+done < "$work/pairs.log"
+out=$(awk '/^bench-pairs: rdkafka\// { print $NF }' "$work/pairs.log")
+test "${#args[@]}" = 20 && test -d "$out" &&
+  scripts/run-cohort.sh "$trial" compare --vary control \
+    --policy policies/rdkafka-exploratory.json "${args[@]}" --out "$out/comparison.json"
+```
+
+Require `design=abba`, five pairs, and the ten original run IDs in their respective arms in time order. This replay cannot establish a release verdict. The published comparison still requires `--vary cohort`.
 
 Attribute a saving on `before27` to the current checkout. To explain the historical gap, locate the same work in the release and baseline profiles. If those profiles cannot distinguish it, repeat the isolated edit on an extracted `v1.1.0.1` source tree and compare it with an unchanged extraction built the same way, or explicitly leave that part of the historical gap unexplained. Never infer the cost of one operation from the whole release-to-checkout difference.
 

@@ -1,0 +1,42 @@
+# Single-record poll cost on Apple Silicon
+
+[Plan 27](../plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md) measures the cost of draining an existing backlog. These are exploratory workstation results from 2026-12-28 UTC. [IR-7](../improvement-requests/7-reduce-the-processor-cost-of-single-record-consumer-polls.md) requires a separate published-client comparison on the calibrated Linux cell.
+
+## Controls
+
+The published release used 574 more process CPU ns/record than hw-kafka-client locally. The later checkout added 717 bytes/record over the release. Its CPU interval includes zero, so these data cannot assign a CPU penalty to poll admission, sliced waits or the background callback schedule. The original cell gap was 1,534 ns/record on different hardware. Neither experiment prices an individual safety check.
+
+Each row below covers five interleaved pairs. The three columns show the **second build minus the first**, with paired 95% intervals. Throughput has the opposite sign to the harness's adverse difference. CPU includes native threads. Allocation counts Haskell heap bytes. The exploratory policy uses a stricter allocation ratio than the release policy.
+
+| First → second | CPU ns/record | Records/s | Bytes/record |
+|---|---:|---:|---:|
+| hw-baseline → released | +574 [434, 713] | −119,514 [−139,352, −99,676] | +382 [356, 407] |
+| released → before27 | +121 [−58, 300] | −33,958 [−61,633, −6,283] | +717 [697, 738] |
+| before27 → after27 (topic only) | −448 [−608, −288] | +82,448 [53,844, 111,052] | −2,458 [−2,484, −2,432] |
+
+## What changed
+
+The generated topic accessor used `peekCString` to decode a list of characters, then `readTopic` packed that list into `Text`. This happens even when the application does nothing with the topic. The isolated change in `f4a34bd` copies the bytes within the existing message bracket and decodes ASCII directly. Other bytes still use the existing foreign encoding. This shared decoder also serves producer reports. The drain times only consumption, after preloading. Topic length affects the saving.
+
+The polling thread lost its sampled decoder frames. In the uninstrumented trials mean CPU fell from 3,650 to 3,203 ns/record and throughput rose from 442,964 to 525,412 records/s. Both historical clients used the character list. The differential establishes a saving on the current checkout and leaves the cause of the historical difference unresolved.
+
+## Profiles
+
+The sampling copy wrote markers immediately around the measured loop. Each two-second capture requested a 1 ms interval and finished before the end marker. Counts are observed leaf samples, including time blocked. The main thread contained the consume and message-header stacks. The table separates its runtime `threadPaused` frames, garbage collection, encoding (`UTF8`, `peekCString`, `unpackCString`), kernel waits and unresolved GHC local labels. Other columns sum samples across threads and show identified kernel waits over total samples. Native workers have an `rdk:` name. Other workers include the ticker and Haskell callback threads. Raw stacks retain symbols and offsets. Local labels cannot reliably identify inlined operations.
+
+| Capture | Main | threadPaused | GC | Encoding | Waiting | Local labels | Native waits/total | Other waits/total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| hw-baseline.iySX3S | 338 | 139 | 9 | 14 | 36 | 66 | 1274/1352 | 5306/5407 |
+| released.e1Egbd | 364 | 173 | 17 | 10 | 34 | 45 | 1379/1456 | 5735/5824 |
+| profileBefore27.GNhtml | 374 | 167 | 18 | 5 | 25 | 57 | 1433/1496 | 5539/5610 |
+| profile-after27.FGtW3a | 372 | 207 | 19 | 0 | 17 | 22 | 1406/1488 | 5090/5207 |
+
+## Reproduction and identity
+
+Use the Bash functions and exact setup in [Plan 27](../plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md#concrete-steps). The verification suite is `mori://shinzui/rdkafka-hs-kenshou` at `6d997732e3e930ba565f3854ca415049286b87e8` with `mori://shinzui/kenshou` at `16427a305cc054f327cf7d8664a452f23d4d56ee` (revision URIs pending). The baseline is hw-kafka-client 5.3.0, the release is rdkafka-hs 1.1.0.1, and `before27` is `de4d968`. The historical descriptors select network 3.2.17.0 and 3.2.18.0 respectively. All local variants use the latter.
+
+Use GHC 9.12.4 with Cabal's -O1 profile, threaded, loaded librdkafka 2.15.0 and a private Redpanda v26.2.1 per run. The benchmark sets four capabilities inside the process. The startup fingerprint reports one. All paired and sampled drains used 100,000 warm-up and 5,000,000 measured records with four partitions, 1,024-byte values, no headers, async callbacks, single polls of 100 ms and zero fetch queue backoff. Verify clean benchmark health, no handicap or sabotage, and 5,100,000 stored and received with matching sums and sums of squares modulo 2⁶⁴, no strangers and no poll errors.
+
+For two local arms, the harness's cohort axis rejects identical package plan hashes. Replay the unchanged ten run directories with `--vary control` and the same policy as described in the plan. Check the full recorded cohort against its build, compare each executable digest to the run fingerprint, and require distinct executable and source hashes between arms. Retain the original comparison errors. Published versus local and published versus published use the ordinary cohort axis.
+
+The local archive under `dist-poll-cost/plan27/` contains the source tar files, cohort identities and plans, `sample-*/stacks.txt`, `suite/runs/` including each comparison and trial, and `checked.json` with run paths and SHA-256 digests. Its `analyze.py` computes exclusive frame counts from the raw call trees. Instrumented profiles contribute no pair measurements.

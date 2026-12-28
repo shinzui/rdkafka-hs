@@ -9,3 +9,4 @@ okf_version: "0.2"
 # Friction Entry
 
 - [Existing request origins are missing from the local plan registry](1-existing-request-origins-are-missing-from-the-local-plan-registry.md) - The registry cannot resolve five origin links, so release evidence requires a separate source check.
+- [Local poll comparisons share a cohort plan hash](2-local-poll-comparisons-share-a-cohort-plan-hash.md) - Distinct local source archives with the same Cabal versions and flags produced the same plan hash, requiring a separate comparison replay.

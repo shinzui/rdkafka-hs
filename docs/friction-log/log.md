@@ -2,6 +2,9 @@
 
 ## 2026-12-28
 
+* **Addition**: FRIC-2 records detour interface friction with mori://shinzui/kenshou: Local poll comparisons share a cohort plan hash
+
+
 * **Update**: FRIC-1 accepted: Accept the registry limitation for Plan 26 after checking the referenced plans directly.
 
 
