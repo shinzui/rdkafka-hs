@@ -11,8 +11,9 @@ import Data.Map.Strict qualified as M
 import Data.Text qualified as Text
 import GHC.Conc (BlockReason (BlockedOnException), ThreadStatus (ThreadBlocked), threadStatus)
 import Kafka.Consumer qualified as C
+import Kafka.Integration.TransactionFenceTest qualified as Fence
 import Kafka.Producer qualified as P
-import Kafka.TestEnv hiding (withProducer)
+import Kafka.TestEnv
 import Kafka.Topic qualified as Topic
 import Kafka.Transaction qualified as T
 import Kafka.TransactionTestSupport
@@ -23,7 +24,8 @@ import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 tests :: TestEnv -> TestTree
 tests testEnv =
   testGroup "transaction-errors" $
-    [ testCase "transaction-error-leak-probe releases 300 immediate native errors" $
+    [ Fence.tests testEnv,
+      testCase "transaction-error-leak-probe releases 300 immediate native errors" $
         withClients testEnv "leaks" $ \producer consumer -> withTxFault 0 $ do
           replicateM_ 100 $ forM_ ["init", "begin", "abort"] $ \operation ->
             runOperation operation producer consumer >>= (@?= notConfigured)
@@ -37,19 +39,19 @@ tests testEnv =
           txStat 0 >>= (@?= 4)
           txStat 1 >>= (@?= 1),
       testCase "initialization timeout destroys its native error on each retry" $
-        withProducer testEnv "timeout" True ["127.0.0.1:1"] $ \producer -> withTxFault 0 $ do
+        withTxProducer testEnv "timeout" True ["127.0.0.1:1"] $ \producer -> withTxFault 0 $ do
           replicateM_ 3 $ T.initTransactions producer (C.Timeout 10) >>= (@?= Just (C.KafkaResponseError C.RdKafkaRespErrTimedOut))
           txStat 0 >>= (@?= 3)
           balanced 3,
       testCase "zero-timeout initialization resumes successfully against the broker" $
-        withProducer testEnv "resume" True (teBrokers testEnv) $ \producer -> withTxFault 0 $ do
+        withTxProducer testEnv "resume" True (teBrokers testEnv) $ \producer -> withTxFault 0 $ do
           T.initTransactions producer (C.Timeout 0) >>= (@?= Just (C.KafkaResponseError C.RdKafkaRespErrTimedOut))
           T.initTransactions producer (C.Timeout 10000) >>= (@?= Nothing)
           T.beginTransaction producer >>= (@?= Nothing)
           T.commitTransaction producer (C.Timeout 10000) >>= noTxError
           balanced 1,
       testCase "transaction state errors preserve empty commit and abort recovery" $
-        withProducer testEnv "states" True (teBrokers testEnv) $ \producer -> withTxFault 0 $ do
+        withTxProducer testEnv "states" True (teBrokers testEnv) $ \producer -> withTxFault 0 $ do
           T.beginTransaction producer >>= (@?= stateError)
           T.initTransactions producer (C.Timeout 10000) >>= (@?= Nothing)
           T.beginTransaction producer >>= (@?= Nothing)
@@ -127,21 +129,8 @@ runOperation operation producer consumer = case operation of
   "commit" -> fmap T.getKafkaError <$> T.commitTransaction producer (C.Timeout 1000)
   _ -> fmap T.getKafkaError <$> T.commitOffsetMessageTransaction producer consumer dummy (C.Timeout 1000)
 
-withProducer :: TestEnv -> String -> Bool -> [C.BrokerAddress] -> (P.KafkaProducer -> IO a) -> IO a
-withProducer testEnv label transactional brokers = bracket acquire cleanup
-  where
-    cleanup producer =
-      when transactional (void (T.abortTransaction producer (C.Timeout 5000))) `finally` releaseProducer producer
-    acquire =
-      P.newProducer
-        ( P.brokersList brokers
-            <> P.extraProp "log_level" "0"
-            <> if transactional then P.extraProp "transactional.id" (prefixedName testEnv (Text.pack ("tx-" <> label))) else mempty
-        )
-        >>= either throwIO pure
-
 withClients :: TestEnv -> String -> (P.KafkaProducer -> C.KafkaConsumer -> IO a) -> IO a
-withClients testEnv label action = withProducer testEnv label False (teBrokers testEnv) $ \producer ->
+withClients testEnv label action = withTxProducer testEnv label False (teBrokers testEnv) $ \producer ->
   bracket
     (C.newAssignedConsumer (C.brokersList (teBrokers testEnv) <> C.groupId (makeGroupId testEnv (Text.pack ("tx-" <> label))) <> C.noAutoCommit) >>= either throwIO pure)
     releaseConsumer
@@ -164,9 +153,6 @@ checkTx code flags = \case
   Just result -> do
     T.getKafkaError result @?= C.KafkaResponseError code
     (T.kafkaErrorIsFatal result, T.kafkaErrorIsRetriable result, T.kafkaErrorTxnRequiresAbort result) @?= flags
-
-noTxError :: Maybe T.TxError -> IO ()
-noTxError = maybe (pure ()) (assertFailure . show . T.getKafkaError)
 
 bounded :: IO a -> IO a
 bounded action = timeout 10000000 action >>= maybe (assertFailure "transaction stage timed out") pure
@@ -198,7 +184,7 @@ atomicOffsets :: TestEnv -> String -> C.CallbackPollMode -> IO ()
 atomicOffsets testEnv label mode =
   withTopic testEnv (Text.pack ("tx-source-" <> label)) 1 $ \source ordinary ->
     withTopic testEnv (Text.pack ("tx-output-" <> label)) 1 $ \output _ ->
-      withProducer testEnv ("atomic-" <> label) True (teBrokers testEnv) $ \producer -> do
+      withTxProducer testEnv ("atomic-" <> label) True (teBrokers testEnv) $ \producer -> do
         produceTo ordinary source 0 "first-input"
         produceTo ordinary source 0 "second-input"
         let props = C.brokersList (teBrokers testEnv) <> C.groupId (makeGroupId testEnv (Text.pack ("tx-source-" <> label))) <> C.noAutoCommit <> C.noAutoOffsetStore <> C.callbackPollMode mode
@@ -246,11 +232,11 @@ visible testEnv mode label topic level expected = bracket acquire releaseConsume
 
 fencing :: TestEnv -> IO ()
 fencing testEnv = withTopic testEnv "tx-fencing" 1 $ \topic _ ->
-  withProducer testEnv "fenced" True (teBrokers testEnv) $ \first -> do
+  withTxProducer testEnv "fenced" True (teBrokers testEnv) $ \first -> do
     T.initTransactions first (C.Timeout 10000) >>= (@?= Nothing)
     T.beginTransaction first >>= (@?= Nothing)
     produceTo first topic 0 "fenced-output"
-    withProducer testEnv "fenced" True (teBrokers testEnv) $ \replacement -> do
+    withTxProducer testEnv "fenced" True (teBrokers testEnv) $ \replacement -> do
       T.initTransactions replacement (C.Timeout 10000) >>= (@?= Nothing)
       withTxFault 0 $ do
         T.commitTransaction first (C.Timeout 10000) >>= checkTx C.RdKafkaRespErrFenced (True, False, False)
@@ -261,13 +247,13 @@ fencing testEnv = withTopic testEnv "tx-fencing" 1 $ \topic _ ->
       visible testEnv C.CallbackPollModeSync "fencing" topic "read_committed" ["replacement-output"]
 
 abortRecovery :: TestEnv -> IO ()
-abortRecovery testEnv = withProducer testEnv "small-admin" False (teBrokers testEnv) $ \admin -> do
+abortRecovery testEnv = withTxProducer testEnv "small-admin" False (teBrokers testEnv) $ \admin -> do
   let topic = C.TopicName (prefixedName testEnv "tx-small-records")
       request = Topic.NewTopic topic (Topic.PartitionCount 1) (Topic.ReplicationFactor 1) (M.singleton "max.message.bytes" "1024")
   bracket_
     (Topic.createTopic admin request >>= either throwIO (const (pure ())))
     (void (Topic.deleteTopic admin topic))
-    $ withProducer testEnv "abort-recovery" True (teBrokers testEnv)
+    $ withTxProducer testEnv "abort-recovery" True (teBrokers testEnv)
     $ \producer -> do
       T.initTransactions producer (C.Timeout 10000) >>= (@?= Nothing)
       T.beginTransaction producer >>= (@?= Nothing)

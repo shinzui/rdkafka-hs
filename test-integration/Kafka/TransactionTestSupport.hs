@@ -1,9 +1,18 @@
-module Kafka.TransactionTestSupport (withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
+module Kafka.TransactionTestSupport (withTxProducer, noTxError, sampleAssignment, sentMembership, sendCount, withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (bracket_)
+import Control.Exception (bracket, bracket_, finally, throwIO)
+import Control.Monad (void, when)
+import Data.ByteString qualified as BS
 import Data.Int (Int64)
+import Data.Text qualified as Text
+import Foreign.C.String (CString)
 import Foreign.C.Types (CInt (..))
+import Foreign.Marshal.Alloc (allocaBytes)
+import Kafka.Consumer qualified as C
+import Kafka.Producer qualified as P
+import Kafka.TestEnv (TestEnv, prefixedName, releaseProducer)
+import Kafka.Transaction qualified as T
 import System.Timeout (timeout)
 import Test.Tasty.HUnit (assertBool, assertFailure)
 
@@ -32,3 +41,37 @@ awaitTxBoundary :: IO ()
 awaitTxBoundary = timeout 5000000 loop >>= maybe (assertFailure "transaction decoder boundary not reached") pure
   where
     loop = txStat 9 >>= \n -> if n == 1 then pure () else threadDelay 1000 >> loop
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_sample" sample :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_member" member :: CInt -> CString -> CInt -> IO ()
+
+membership :: Int -> IO (Int64, BS.ByteString)
+membership slot = allocaBytes 1024 $ \buf -> do
+  member (fromIntegral slot) buf 1024
+  (,) <$> txStat (14 + slot) <*> BS.packCString buf
+
+sampleAssignment :: IO a -> IO (a, (Int64, BS.ByteString))
+sampleAssignment action = bracket_ (sample 1) (sample 0) $ (,) <$> action <*> membership 0
+
+sentMembership :: IO (Int64, BS.ByteString)
+sentMembership = membership 1
+
+sendCount :: IO Int64
+sendCount = txStat 13
+
+withTxProducer :: TestEnv -> String -> Bool -> [C.BrokerAddress] -> (P.KafkaProducer -> IO a) -> IO a
+withTxProducer testEnv label transactional brokers = bracket acquire cleanup
+  where
+    cleanup producer =
+      when transactional (void (T.abortTransaction producer (C.Timeout 5000))) `finally` releaseProducer producer
+    acquire =
+      P.newProducer
+        ( P.brokersList brokers
+            <> P.extraProp "log_level" "0"
+            <> if transactional then P.extraProp "transactional.id" (prefixedName testEnv (Text.pack ("tx-" <> label))) else mempty
+        )
+        >>= either throwIO pure
+
+noTxError :: Maybe T.TxError -> IO ()
+noTxError = maybe (pure ()) (assertFailure . show . T.getKafkaError)

@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T19:31:48Z
       mode: "update"
       note: "Use lossless membership snapshots, cover every delivery path and shutdown, and specify observable handoff, race and replay checks."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T22:19:17Z
+      mode: "implement"
+      note: "Implement and verify assignment fencing, transactional batches and replay after a handoff."
 ---
 
 # Fence transactional offset sends across consumer rebalances
@@ -38,7 +43,7 @@ A worker reads input, writes output and commits the next input offset in one Kaf
 
 ## Progress
 
-- [ ] A two-member broker test demonstrates the old send succeeding after a witnessed handoff and distinguishes it from an ordinary successful transaction.
+- [x] 2026-12-28 — The stable control committed offset 1. Against inherited code, both witnessed handoffs failed the stale-send assertion. The observer matched the later membership, from generation 1 to 2 for range and 1 to 3 for cooperative-sticky.
 - [ ] Both send paths fence stale reads, including a handoff during the send. A batch carrying its own membership can commit fresh reads after reassignment.
 - [ ] Recovery produces exactly 2,000 distinct committed outputs, with correct source offsets and balanced native resources.
 

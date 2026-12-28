@@ -221,6 +221,7 @@ test-suite rdkafka-hs-integration
     Kafka.Integration.TopicConfigurationTest
     Kafka.Integration.TopicTest
     Kafka.Integration.TransactionErrorTest
+    Kafka.Integration.TransactionFenceTest
     Kafka.MessageTestSupport
     Kafka.MetadataTestSupport
     Kafka.ProducerTestSupport

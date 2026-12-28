@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <librdkafka/rdkafka.h>
@@ -11,7 +12,9 @@
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t resume = PTHREAD_COND_INITIALIZER;
 static int enabled, mode, released;
-static int64_t counts[13];
+static int64_t counts[20];
+static int sample_assignment;
+static char *members[2]; /* assignment sample, last send */
 static struct { rd_kafka_error_t *pointer; int live; } errors[4096];
 static rd_kafka_t *last_client;
 
@@ -21,7 +24,7 @@ static rd_kafka_t *last_client;
 void rdkafka_hs_test_tx_begin(int value) {
   pthread_mutex_lock(&lock);
   enabled = 1; mode = value; released = 0; last_client = NULL;
-  for (int i = 0; i < 13; ++i) counts[i] = 0;
+  for (int i = 0; i < 20; ++i) counts[i] = 0;
   for (int i = 0; i < 4096; ++i) { errors[i].pointer = NULL; errors[i].live = 0; }
   pthread_mutex_unlock(&lock);
 }
@@ -33,6 +36,8 @@ void rdkafka_hs_test_tx_release(void) {
 void rdkafka_hs_test_tx_end(void) {
   REAL(rd_kafka_error_destroy);
   pthread_mutex_lock(&lock);
+  sample_assignment = 0;
+  for (int i = 0; i < 2; ++i) { free(members[i]); members[i] = NULL; }
   enabled = 0; released = 1; last_client = NULL;
   /* Clean up the deliberately leaking control, or a failed assertion. */
   for (int i = 0; i < 4096; ++i) {
@@ -44,7 +49,7 @@ void rdkafka_hs_test_tx_end(void) {
 }
 int64_t rdkafka_hs_test_tx_stat(int index) {
   pthread_mutex_lock(&lock);
-  int64_t result = index >= 0 && index < 13 ? counts[index] : -1;
+  int64_t result = index >= 0 && index < 20 ? counts[index] : -1;
   pthread_mutex_unlock(&lock);
   return result;
 }
@@ -129,11 +134,39 @@ rd_kafka_error_t *rd_kafka_commit_transaction(rd_kafka_t *client, int timeout) {
   REAL(rd_kafka_commit_transaction); int value = current_mode();
   return track(client, overridden(value) ? (value == 201 ? NULL : fixture(value)) : real(client, timeout));
 }
+/* Copy fields under the observer lock. Never retain borrowed strings. */
+static void snapshot(int slot, const rd_kafka_consumer_group_metadata_t *metadata) {
+  const char *id = metadata ? rd_kafka_consumer_group_metadata_member_id(metadata) : NULL;
+  free(members[slot]);
+  members[slot] = strdup(id ? id : "");
+  counts[14 + slot] = metadata ? rd_kafka_consumer_group_metadata_generation_id(metadata) : -1;
+}
+void rdkafka_hs_test_tx_member(int slot, char *dest, int size) {
+  pthread_mutex_lock(&lock);
+  const char *id = members[slot] ? members[slot] : "";
+  if (strlen(id) >= (size_t)size) abort();
+  strcpy(dest, id);
+  pthread_mutex_unlock(&lock);
+}
+void rdkafka_hs_test_tx_sample(int value) {
+  pthread_mutex_lock(&lock); sample_assignment = value; pthread_mutex_unlock(&lock);
+}
+void rdkafka_hs_tx_assignment(rd_kafka_t *client) {
+  pthread_mutex_lock(&lock);
+  int active = enabled && sample_assignment;
+  pthread_mutex_unlock(&lock);
+  if (!active) return;
+  REAL(rd_kafka_consumer_group_metadata);
+  rd_kafka_consumer_group_metadata_t *metadata = real(client);
+  pthread_mutex_lock(&lock); snapshot(0, metadata); pthread_mutex_unlock(&lock);
+  if (metadata) { REAL(rd_kafka_consumer_group_metadata_destroy); real(metadata); }
+}
 rd_kafka_error_t *rd_kafka_send_offsets_to_transaction(rd_kafka_t *client,
     const rd_kafka_topic_partition_list_t *offsets,
     const rd_kafka_consumer_group_metadata_t *metadata, int timeout) {
   REAL(rd_kafka_send_offsets_to_transaction); int value = current_mode();
   pthread_mutex_lock(&lock);
+  if (enabled) { counts[13]++; snapshot(1, metadata); }
   if (enabled && offsets && offsets->cnt == 1) counts[12] = offsets->elems[0].offset;
   pthread_mutex_unlock(&lock);
   return track(client, overridden(value) ? (value == 201 ? NULL : fixture(value)) : real(client, offsets, metadata, timeout));
