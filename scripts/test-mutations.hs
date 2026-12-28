@@ -193,7 +193,7 @@ families "public" =
     p label path change test = (mutation "Public properties" label path change test) {suite = unit, replay = True}
 families "messages" =
   [ control "unchanged-control" integration "public-contract/&&/messages",
-    m "topic-name-truncated" "src/Kafka/Internal/RdKafka.chs" (replace "Text.decodeASCII' bytes" "Text.decodeASCII' (BS.drop 1 bytes)") "async single polls copy complete records and release them before timeout",
+    m "topic-name-truncated" consumerConversion (replace "topic <- readTopic msg" "topic <- Text.drop 1 <$> readTopic msg") "async single polls copy complete records and release them before timeout",
     m "batch-release-removed" consumer (replace "releaseBatch (Right messages) = mapM_ (\\message -> withForeignPtr message rdKafkaMessageDestroy) messages" "releaseBatch (Right _) = pure ()") "batch decoder exception releases unprocessed messages",
     m
       "single-acquisition-unmasked"
