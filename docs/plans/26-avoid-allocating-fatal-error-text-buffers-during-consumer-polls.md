@@ -62,7 +62,16 @@ On 2026-12-27 a standalone C probe against linked librdkafka 2.15.0 queried a ne
 version=2.15.0 healthy=0 set=0 code=82 full=82 repeated=82 text=test_fatal_error: plan26-check
 ```
 
-The default idle benchmark calls only `pollMessage`. The verification suite also rounds each idle value before subtraction, and its controlled runs use separately published Linux executables. A local build alone cannot establish which code the controlled run measured.
+The default idle benchmark calls only `pollMessage`. The verification suite originally rounded each idle value before subtraction, and its controlled runs use separately published Linux executables. A local build alone cannot establish which code the controlled run measured.
+
+During release validation two fresh secure Kafka fixtures returned
+`GROUP_AUTHORIZATION_FAILED` before the allowed record in the sync ACL
+test. In librdkafka 2.15.0, `rd_kafka_cgrp_handle_FindCoordinator` forwards
+the first non-retriable group error to the consumer queue and suppresses
+repeats. An independent assigned fetch can complete on either side of that
+error. Commit `ef7eb2b` accepts that single ordering under a deadline,
+requires the exact assigned record and preserves both the `WaitCoord`
+commit result and the broker denial audit. No library behavior changed.
 
 ## Decision Log
 
@@ -121,10 +130,32 @@ uses the old open interval of 6,000 to 11,000 bytes. The candidate drain
 measured 6,316.783552 bytes per 1 KiB record. [IR-6](../improvement-requests/6-poll-for-records-without-allocating-a-buffer-for-a-fatal-error-s-text.md#candidate-evidence)
 records the client identities, local result directories and measurements.
 
-Resume at Milestone 3 after separate release, upload and paid-cell approval.
-The published payload for `released` still identifies the original Hackage
-1.1.0.0. Rebuild and verify the actual release before making comparisons.
-No friction entries required triage.
+### Release validation
+
+The user authorized publication of 1.1.0.1 and separately authorized
+the two Linux payload uploads and two ten-pair comparisons on cell alpha.
+On 2026-12-27 the fetched annotated tag [v1.1.0.1](https://github.com/shinzui/rdkafka-hs/releases/tag/v1.1.0.1)
+resolved to the tested commit `613a0abd1e927ada43c2991697b65991c49c9832`.
+The [published archive](https://hackage.haskell.org/package/rdkafka-hs-1.1.0.1)
+matched the tested tarball byte for byte. Its SHA-256 is
+`61ae0a4145e49ff5551258c0c71271c0694514061537352b35bb42411bf487a4`.
+Haddock documentation was published with the package.
+
+All 164 packaged files matched the checkout. All four components built
+under the extraction-local Cabal project. The normal, mapped and packaged
+suites each passed 78 unit and 756 integration tests on the primary tuple
+above. The repeated downstream build passed all 44 tests. Formatting,
+Cabal, bindings, knowledge bundles, Nix build, flake checks, 43 tooling
+checks and four nonthreaded cases passed.
+
+The release fingerprint is
+`e68dd92d9e6b81ca6401bb9018f4a083ca8499d4b5364ae9c1f75a5980426c52`.
+The code-only query ran 1,089 times and the diagnostic query 12 times.
+The final extracted binary passed 17 authentication and nine broker
+tests on disposable Apache Kafka 4.4.0 fixtures. The combined evidence
+in `dist-compatibility/plan26-final/combined.json` verifies 178 contract
+rows. The three outstanding supplemental rows listed above retain their
+previous fingerprints.
 
 ### Broker topic policy
 
@@ -137,6 +168,10 @@ disposable Apache Kafka 4.4.0 broker returned `InvalidConfig` and created no
 topic. Both runs checked the two native configuration calls and balanced
 cleanup. The local log is `dist-compatibility/plan26/topic-policy.log`
 with SHA-256 `29dbd8ef8d9509c5bf27797ae5e68b70e637a3b6e3a2a9bdeb531291c348ea00`.
+
+The final 1.1.0.1 binary passed both checks again. The log is
+`dist-compatibility/plan26-final/topic-policy.log` with SHA-256
+`9792b6aa4938e37f80e33512587325eb59b6b23852f11e3a57f6075d0ec5c760`.
 
 ## Context and Orientation
 
