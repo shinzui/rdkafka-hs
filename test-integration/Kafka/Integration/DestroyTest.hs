@@ -418,7 +418,8 @@ killed (Right _) = assertFailure "expected ThreadKilled"
 cancelIdle :: KafkaConsumer -> PollStat -> API -> IO ()
 cancelIdle c readKind api = do
   (tid, finish) <- worker (observePoll (-1) (readPoll c api (-1)))
-  awaitStat readKind 2
+  -- Observe two completed empty slices before cancelling the next read.
+  awaitStat readKind 3
   bounded "cancel indefinite poll" (killThread tid)
   finish >>= killed
   destroyConsumer c
