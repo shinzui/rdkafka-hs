@@ -107,7 +107,7 @@ readPayload :: RdKafkaMessageT -> IO (Maybe BS.ByteString)
 readPayload = readBS len'RdKafkaMessageT payload'RdKafkaMessageT
 
 readTopic :: RdKafkaMessageT -> IO Text
-readTopic msg = newForeignPtr_ (topic'RdKafkaMessageT msg) >>= (fmap Text.pack . rdKafkaTopicName)
+readTopic msg = newForeignPtr_ (topic'RdKafkaMessageT msg) >>= rdKafkaTopicName
 
 readKey :: RdKafkaMessageT -> IO (Maybe BSI.ByteString)
 readKey = readBS keyLen'RdKafkaMessageT key'RdKafkaMessageT

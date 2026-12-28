@@ -365,7 +365,9 @@ ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
 
 static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queue) {
   pthread_mutex_lock(&lock);
-  int selected = (queue ? mode >= 10 && mode <= 12 : mode >= 13 && mode <= 19) || (mode >= 21 && mode <= 26);
+  int selected = (queue ? (mode >= 10 && mode <= 12) || mode == 27
+                        : (mode >= 13 && mode <= 19) || mode == 28)
+                 || (mode >= 21 && mode <= 26);
   if (enabled && app && selected && message && message->err != RD_KAFKA_RESP_ERR_NO_ERROR) {
     /* Error frames are outside the data-record counter, but are new native
      * allocations too. A reused dead address must not suppress their release. */
@@ -390,6 +392,18 @@ static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queu
   }
   pthread_mutex_unlock(&lock);
   return message;
+}
+/* Only the binding's read of the acquired topic sees the Latin-1 fixture.
+ * Never change the topic handle or the broker's name. */
+const char *rd_kafka_topic_name(const rd_kafka_topic_t *topic) {
+  REAL(rd_kafka_topic_name);
+  if (APPLICATION_CALL) {
+    pthread_mutex_lock(&lock);
+    int substitute = enabled && mode == 28 && count && live[0] && original_topic[0] == topic;
+    pthread_mutex_unlock(&lock);
+    if (substitute) return "caf\xe9";
+  }
+  return real(topic);
 }
 rd_kafka_message_t *rd_kafka_consumer_poll(rd_kafka_t *client, int timeout) {
   REAL(rd_kafka_consumer_poll);

@@ -11,6 +11,7 @@ import Data.Maybe (isJust)
 import Data.Text qualified as Text
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Conc (BlockReason (BlockedOnException), ThreadStatus (ThreadBlocked), getUncaughtExceptionHandler, setUncaughtExceptionHandler, threadStatus)
+import GHC.IO.Encoding (getForeignEncoding, latin1, setForeignEncoding)
 import Kafka.CallbackTestSupport (runChildProbe)
 import Kafka.Consumer
 import Kafka.ConsumerStateSupport
@@ -42,7 +43,14 @@ tests testEnv =
     [ PartitionListContractTest.tests testEnv,
       BatchReadyTest.tests testEnv,
       testGroup "messages" $
-        [ testCase "batch conversion releases every returned native message" $
+        [ testCase "non-ASCII topic names retain the foreign encoding" $
+            withRecords testEnv "topic-encoding" CallbackPollModeSync $ \_ consumer -> withMessageFault 28 $
+              bracket getForeignEncoding setForeignEncoding $ \_ -> do
+                setForeignEncoding latin1
+                record <- pollMessage consumer (Timeout 10000) >>= either throwIO pure
+                crTopic record @?= TopicName "café"
+                balanced 1,
+          testCase "batch conversion releases every returned native message" $
             withRecords testEnv "batch-success" CallbackPollModeAsync $ \_ consumer -> withMessageFault 0 $ do
               records <- pollMessageBatch consumer (Timeout 1000) (BatchSize 3)
               map (fmap crValue) records @?= map (Right . Just) ["first", "second", "third"]
@@ -65,6 +73,31 @@ tests testEnv =
               map (fmap crValue) records @?= [Right (Just "first"), Left (KafkaResponseError RdKafkaRespErrBadMsg), Right (Just "third")]
               balanced 3
         ]
+          <> [ testCase (label <> " single polls copy complete records and release them before timeout") $
+                 withTopic testEnv (Text.pack ("single-copy-" <> label)) 1 $ \topic producer -> do
+                   let headers = headersFromList [("same", "first"), ("same", "\0\255")]
+                       outgoing value = P.ProducerRecord topic (P.SpecifiedPartition 0) (Just "k\0") (Just value) headers
+                       props = brokersList (teBrokers testEnv) <> groupId (makeGroupId testEnv "single-copy") <> noAutoCommit <> callbackPollMode mode
+                   sendMessages (map outgoing ["plain", "attributed"]) producer >>= either throwIO pure
+                   bracket (newAssignedConsumer props >>= either throwIO pure) releaseConsumer $ \consumer -> do
+                     assign consumer [TopicPartition topic (PartitionId 0) PartitionOffsetBeginning] >>= (@?= Nothing)
+                     withMessageFault observer $ do
+                       plain <- pollMessage consumer (Timeout 10000) >>= either throwIO pure
+                       balanced 1
+                       attributed <- pollMessageAttributed consumer (Timeout 10000) >>= either (assertFailure . show) pure
+                       balanced 2
+                       let idle = KafkaResponseError RdKafkaRespErrTimedOut
+                       pollMessage consumer (Timeout 0) >>= (@?= Left idle)
+                       pollMessageAttributed consumer (Timeout 0) >>= (@?= Left (ConsumerMessageError idle Nothing Nothing Nothing))
+                       balanced 2
+                       forM_ [(plain, Offset 0, "plain"), (attributed, Offset 1, "attributed")] $ \(record, offset, value) -> do
+                         (crTopic record, crPartition record, crOffset record, crKey record, crValue record, crHeaders record)
+                           @?= (topic, PartitionId 0, offset, Just "k\0", Just value, headers)
+                         case crTimestamp record of
+                           CreateTime (Millis time) -> assertBool "missing record timestamp" (time > 0)
+                           other -> assertFailure (show other)
+             | (label, mode, observer) <- [("async", CallbackPollModeAsync, 27), ("sync", CallbackPollModeSync, 16)]
+             ]
           <> [ testCase ("batch cancellation at " <> label <> " releases every acquired message") $
                  withRecords testEnv ("batch-cancel-" <> label) CallbackPollModeAsync $ \_ consumer ->
                    withMessageFault stage (cancelled 3 (pollMessageBatch consumer (Timeout 1000) (BatchSize 3)))

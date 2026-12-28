@@ -28,6 +28,7 @@ import Data.ByteString qualified as BS
 import Text.Read (readMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text
 import Control.Exception (bracket, bracketOnError, finally, mask_)
 import Kafka.Internal.CallbackOwner (CallbackOwner, installCallback, checkCallbackOwner, attachCallbackOwner, releaseCallbackOwner, containCallbackException, containCallbackResult)
 import Control.Monad (liftM)
@@ -1111,8 +1112,16 @@ rdKafkaMetadata k allTopics mt timeout = do
     {`CFilePtr', `RdKafkaTPtr'} -> `()' #}
 
 -- rd_kafka_topic
+-- Copy the borrowed name before the message is released. Kafka topic names
+-- are ASCII, so avoid building a String for every record. Keep the existing
+-- foreign encoding for any other bytes supplied by a native client.
+peekTopicName :: CString -> IO Text
+peekTopicName ptr = do
+    bytes <- BS.packCString ptr
+    maybe (peekCText ptr) pure (Text.decodeASCII' bytes)
+
 {#fun rd_kafka_topic_name as ^
-    {`RdKafkaTopicTPtr'} -> `String' #}
+    {`RdKafkaTopicTPtr'} -> `Text' peekTopicName* #}
 
 {#fun rd_kafka_topic_new as ^
     {`RdKafkaTPtr', `String', `RdKafkaTopicConfTPtr'} -> `RdKafkaTopicTPtr' #}

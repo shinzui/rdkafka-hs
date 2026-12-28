@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T19:39:49Z
       mode: "update"
       note: "Bind trials to sealed results and payloads, separate historical and current costs, and cover queue lifetime and both runtimes."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T19:52:38Z
+      mode: "implement"
+      note: "Measure the three controls, isolate consumer poll costs and verify the retained change."
 ---
 
 # Reduce the processor cost of single-record consumer polls
@@ -40,13 +45,19 @@ A service that calls `pollMessage` once per record should drain a backlog faster
 - [ ] The optimized candidate improves the measured path while preserving errors, ownership, shutdown and both allocation limits.
 - [ ] The verified published package passes throughput, processor time and allocation policy in ten interleaved pairs, with all trial identities and intervals retained.
 
+Use `de4d9683c71142110526b5844cda71329aa24c2c` for `before27` on every restart. Its Git archive has SHA-256 `5756dd7d7abb3f1dd4423538dacd8d8faaf7ab2f994765c1a9ea1377f8dac409`.
+
 
 ## Surprises & Discoveries
+
+On 2026-12-28 the local five-pair comparison reproduced the historical CPU gap at +574 ns/record (95% interval +434 to +713). The checkout then added 717 bytes/record over the release, but its CPU interval of −58 to +300 ns/record did not establish a change. The published descriptors resolve different versions of `network`. The checkout and candidate share the release's version.
 
 The December 28 cell results record one capability at process startup. The sealed `run-spec.json` sets `runtime.capabilities` to four and `onBenchBroker` applies it around the workload. Verify that setting in the run specification. The cohort identity describes packages and can stay the same across different executable builds, so also match the payload digest recorded by the cell.
 
 
 ## Decision Log
+
+On 2026-12-28, test the conversion of a borrowed topic name first. All three polling threads showed UTF-8 decoder frames. The sampled stacks did not isolate the pending-buffer update. The generated binding reads a list of characters and `readTopic` packs it back into text on every record. Both clients do this, so a saving here can offset a regression without explaining its origin. Preserve the original foreign decoder on non-ASCII input.
 
 On 2026-12-28, separate the published 1.1.0.1 build from the pre-change checkout in the experiment. Both report the same package version. Only the latter includes poll admission and bounded waits from [Plan 25](25-make-consumer-destruction-safe-during-record-polls.md). Those operations can affect the new candidate but cannot explain the original release comparison. Keep them in the implementation control and in the optimized build. The checkout also changed background callback polling to a nonblocking call followed by a 100 ms sleep. Measure the combined checkout difference separately before attributing any part to a specific change.
 
