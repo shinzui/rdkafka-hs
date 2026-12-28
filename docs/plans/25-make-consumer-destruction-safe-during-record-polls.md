@@ -44,8 +44,8 @@ A service should be able to call `destroyConsumer` while its worker waits for Ka
 ## Progress
 
 - [x] 2026-12-28 UTC — The pre-fix child control caught release during a held read in both modes. With the fix, all 110 tests selected by `/destroy/` passed, including the two 30-second plain polls. Both returned the state error before destroy returned, with no native overlap and shutdown within one second. Separate sync and async error probes preserved interruption and attributed timeout frames.
-- [ ] Both callback modes pass the concurrency, cancellation, late-poll and ordinary polling checks with the documented results.
-- [ ] The published release passes the broker suite and demonstrates poll completion before destroy returns in both verification runs.
+- [x] 2026-12-28 UTC — AC-1 through AC-4 passed locally in both modes. All 145 tests selected by `/destroy/` passed, including 47 in the broker destroy group. Normal, instrumented and extracted-package suites each passed 78 unit and 793 integration tests.
+- [ ] AC-5 is on hold at the user's request on 2026-12-28 UTC. A future authorized release still needs the published archive, matching tag and both released runs before IR-5 can close.
 
 ## Surprises & Discoveries
 
@@ -61,7 +61,42 @@ Keep the healthy synchronous batch restriction. A synchronous batch request alre
 
 On 2026-12-27, define the start of shutdown as the atomic change that closes admission under the lifecycle lock. A poll racing that change either joins the drain or is refused. Define the end of protected use as leaving the poll scope after all native cleanup. A thread may be descheduled between leaving that scope and reporting its answer. Check resource safety at the release boundaries and separately require the caller-observed order in the idle races. Do not promise scheduling of user code after a poll returns.
 
+On 2026-12-28 UTC the user chose local validation and asked to keep IR-5 open. Leave the package version and both cohort pins unchanged. Test the new worker with a scratch cohort built from the local source distribution. Keep published-client acceptance separate because the local package shares a version number with the existing Hackage release.
+
 ## Outcomes & Retrospective
+
+### Local implementation
+
+Destruction closes admission before waiting for the last poll to finish. An interrupted destroyer can retry without losing the drain signal. The five blocking paths share the same bounded waits. A nonempty batch can return earlier than before. A native error or acquired record retains priority over shutdown.
+
+The controlled pre-fix run detected both premature queue release in async mode and premature client destruction in sync mode. The fixed tests observe native reads and outstanding messages at release independently of the caller timestamps. The idle races use one and four destroyers. The late-call probes make 10,000 calls per API and mode after destruction, including separate invalid-size checks. There was no separate `batch-ready` group in this checkout.
+
+### Local validation
+
+On 2026-12-28 UTC the tested source was `59a725d5a6fcdb11c63ed9fca39f48a8542b5a4d` on Apple Silicon Darwin with GHC 9.12.4, librdkafka 2.15.0 and project-local Redpanda v26.2.1. The focused message and fatal runs passed 91 and six tests respectively. Before extending the indefinite cancellation probe to a third read, the unchanged message ownership control passed and all four targeted mutations failed as expected.
+
+The tested local archive retained version 1.1.0.1 and had SHA-256 `81c4ac16b227b443974396b8407ac58e219093191fa40362626561faa6c1b371`. All four components built under the extracted project. A scratch checkout of `mori://shinzui/kafka-effectful` at `75b5676c58eee3f333d3438aac1fbef53672a6a6` used that extraction in all five dependency declarations. Its example build and all 44 tests passed. Cabal package and binding checks passed. Haddock generated the API documentation with ambiguous-name and missing-link warnings.
+
+After refreshing the matrix, all 164 files in the repacked archive matched the checkout. Only `docs/testing/coverage-matrix.json` differed from the tested archive. The repack SHA-256 was `2ecc8bef5f2e07adb4d5cd6fe274a65ff0c74eddb740cbdc6aa9c79f3fed53ee`.
+
+### Coverage review
+
+The measured fingerprint was `57d85f160c654bf5bbcb9e2181f8ac03d7c115145a4a8f07bae80cc1f58ff8c8`. The four nonthreaded runtime cases and 43 tooling tests passed. We rechecked shifted source classifications and removed the obsolete selector exclusions. Waiting for the third native read exercised the indefinite retry argument in all five paths. The two new exclusions cover only the impossible false result of `otherwise` and the lazy unit payload in the drain signal. The signal operation and waiting destroyer both ran. No handwritten miss was unexplained.
+
+The default `python3 scripts/check-coverage.py --allow-open` exited 1. The primary manifest omits 26 supplemental tests. All 17 authentication and nine broker cases passed on isolated Apache Kafka 4.4.0 with Java 21.0.11. Both unknown topic configuration policies passed on their respective brokers. With `--evidence dist-compatibility/plan25-final/combined.json`, both the development and strict checks exited 1 solely for stale `ENV-linux`, `ENV-newer` and `ENV-producer-native-headers` evidence. We refreshed 178 rows and retained the previous fingerprints on those three pending expanded checks.
+
+### Local verification worker
+
+Commit `6d997732e3e930ba565f3854ca415049286b87e8` in `mori://shinzui/rdkafka-hs-kenshou` checks caller order in the scenario and shell verdicts for clients after the two historical pins. Both pinned builds passed 230 examples each and the released payload check passed. The scratch `local25` cohort resolved the unpacked library as a local source. Its unchanged version selected the historical verdict, so we separately checked the full ordering predicate against the saved results with the local cohort identity.
+
+Both assigned consumers had a pending five-second poll when the destroyers started. In both modes the poll started at event 1, destroyers entered at events 2 through 5 and the poll returned `KafkaResponseError RdKafkaRespErrState` at event 6. All four destroyers succeeded. The table retains caller order. The files are local copies under `dist-compatibility/plan25-final/` in this checkout.
+
+| Result | Poll duration | Slowest destroy | Destroy returns |
+| --- | ---: | ---: | --- |
+| `async-result.json` | 502 ms | 24 ms | 7, 8, 10, 9 |
+| `sync-result.json` | 554 ms | 53 ms | 7, 8, 9, 10 |
+
+The eleven-second delay produced only `destroy-slow` at 11,037 ms in `delay-result.json`. For both modes the shell check accepted the ordered result with a synthetic future version and rejected missing, late, duplicate and reversed events, a wrong answer and an already-completed poll. Published package identity and AC-5 remain unverified.
 
 ## Context and Orientation
 
@@ -191,7 +226,7 @@ jq -es --arg version "$version" --slurpfile build dist-released/cohort-identity.
     $v.workerExit == "ExitSuccess" and $w.assigned == true and
     $w.destroyCallers == 4 and $w.destroyErrors == [] and
     ($w.destroyMillis | type == "number" and . >= 0 and . <= 10000) and
-    $w.pollReturned == true and
+    $w.pollPending == true and $w.pollReturned == true and
     $w.pollAnswer == "KafkaResponseError RdKafkaRespErrState" and
     ($w.destroyStarts | type == "array" and length == 4) and
     ($w.destroyReturns | type == "array" and length == 4) and
