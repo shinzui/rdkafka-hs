@@ -14,6 +14,7 @@ import GHC.Conc (BlockReason (BlockedOnException), ThreadStatus (ThreadBlocked),
 import Kafka.CallbackTestSupport (runChildProbe)
 import Kafka.Consumer
 import Kafka.ConsumerStateSupport
+import Kafka.Integration.BatchReadyTest qualified as BatchReadyTest
 import Kafka.Integration.ConfigStringContractTest qualified as ConfigStringContractTest
 import Kafka.Integration.ConsumerCommitContractTest qualified as ConsumerCommitContractTest
 import Kafka.Integration.ConsumerStateContractTest qualified as ConsumerStateContractTest
@@ -39,6 +40,7 @@ tests testEnv =
   testGroup
     "public-contract"
     [ PartitionListContractTest.tests testEnv,
+      BatchReadyTest.tests testEnv,
       testGroup "messages" $
         [ testCase "batch conversion releases every returned native message" $
             withRecords testEnv "batch-success" CallbackPollModeAsync $ \_ consumer -> withMessageFault 0 $ do

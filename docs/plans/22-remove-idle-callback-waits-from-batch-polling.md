@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T18:26:19Z
       mode: "update"
       note: "Align the loop change with Plan 25, define a confirmed preload and timing control, and make callback and teardown tests observable."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T18:32:25Z
+      mode: "implement"
+      note: "Measure ready batches, move the idle delay outside the callback lock and verify exclusion, teardown and group progress."
 ---
 
 # Remove idle callback waits from batch polling
@@ -38,7 +43,7 @@ When records are already waiting, an application should be able to read a full b
 
 ## Progress
 
-- [ ] The four-partition fixture confirms delivery and queue readiness, then reproduces the latency failure with twenty full batches on the original loop.
+- [x] 2026-12-28. All 8,000 deliveries were confirmed. With 7,999 queued, twenty full batches passed identity and ordering checks. Only latency failed at 209.817 ms.
 - [ ] The async loop waits outside the shared lock and the upper middle time is at most 50 ms in each of three fresh runs.
 - [ ] Background callbacks progress without spinning, batch work excludes callbacks, and teardown and existing polling contracts pass their regression checks.
 
@@ -54,6 +59,8 @@ On 2026-12-28, preserve the per-read lock and shutdown checks from Plan 25. Chan
 
 ## Outcomes & Retrospective
 
+The original loop took 205.547 / 209.817 / 212.750 ms (minimum / upper middle / maximum). An earlier baseline with the same depth and twenty full batches, checking the records after the last call, took 204.409 / 208.621 / 214.271 ms. Both failed only on latency.
+
 ## Context and Orientation
 
 A Kafka partition is an ordered stream of records. A consumer group assigns partitions to members and redistributes them in a rebalance. In the default asynchronous mode, the native library routes records to a separate message queue. A background thread polls the consumer queue for events such as assignment and revocation. [ADR-22](../adr/async-consumers-require-a-threaded-runtime.md) requires a threaded runtime for this mode. Synchronous consumers serve callbacks in application calls, preserve copied results under [ADR-25](../adr/manual-sync-callback-polling-preserves-records.md) and reject batch polling.
@@ -66,7 +73,7 @@ In `src/Kafka/Internal/Setup.hs`, `kcfgCallbackPollStatus` is an `MVar`, a singl
 
 ### Milestone 1 — Measure a full queue
 
-Add `batch-ready` under `public-contract` in `test-integration/Kafka/Integration/PublicConsumerContractTest.hs`. Its `ready-latency` case should reproduce BUG-2 on the unchanged loop. `test-integration/Main.hs` runs this group serially outside the shared broker sequence with a 60-second limit per test.
+Add `batch-ready` under `public-contract` in `test-integration/Kafka/Integration/PublicConsumerContractTest.hs`. The group lives in `test-integration/Kafka/Integration/BatchReadyTest.hs`, registered in `rdkafka-hs.cabal`. Its `ready-latency` case should reproduce BUG-2 on the unchanged loop. `test-integration/Main.hs` runs this group serially outside the shared broker sequence with a 60-second limit per test.
 
 Use `withTopic` and `makeGroupId` from `test-integration/Kafka/TestEnv.hs` for a fresh four-partition topic and group. Enqueue 2,000 records per partition using `SpecifiedPartition` and encode the partition and sequence number in each value. Use `produceMessage'` and one bounded `flushProducerTimeout` from `src/Kafka/Producer.hs`. Collect each matching `DeliverySuccess` in a separate slot and wait for all reports within a 15-second preload budget. Fail on rejection, flush error, missing or failed delivery. Avoid `sendMessages` for this volume because `sendAndConfirm` in `test-integration/Kafka/FixtureSupport.hs` flushes every record.
 

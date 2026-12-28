@@ -189,6 +189,7 @@ test-suite rdkafka-hs-integration
     Kafka.Integration.AssignOnlyTest
     Kafka.Integration.AttributedErrorTest
     Kafka.Integration.AuthenticationTest
+    Kafka.Integration.BatchReadyTest
     Kafka.Integration.BatchTest
     Kafka.Integration.BrokerFailureTest
     Kafka.Integration.CallbackLifetimeTest
