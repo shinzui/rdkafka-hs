@@ -43,15 +43,16 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 ## Progress
 
-- [ ] All three public polls check the code without requesting text, and both callback modes retain fatal priority and diagnostics.
-- [ ] A build fixed to the candidate commit allocates within 1,024 bytes per idle poll of the comparison client.
+- [x] 2026-12-27 — All three polls request only the code. Both callback modes passed real fencing and injected priority tests, including on the extracted package.
+- [x] 2026-12-27 — The pinned candidate used 4,095.06 bytes per idle poll against 3,885.31 on the baseline. The unrounded difference passed the 1,024-byte limit.
 - [ ] A published release allocates under 7,168 bytes per 1,024-byte record and has a repeated comparison on a controlled machine.
 
 The original two fencing cases passed before the edit. With the new tests and
 the original query, a separate build in `dist-plan26-control` failed both
 `probe async` and `probe sync` at `pollMessage text requests` (expected 0,
 observed 1). All six cases matching `/fatal/` passed with the code-only
-query. Full normal and mapped validation is in progress.
+query. GitHub master resolved to the tested commit
+`c7ff086af28a89ac9d7a28f25217af2cd127a382` after the approved push.
 
 ## Surprises & Discoveries
 
@@ -71,9 +72,63 @@ On 2026-12-27, use a native argument check for each public API and the unrounded
 
 ## Outcomes & Retrospective
 
+On 2026-12-27 the candidate passed 78 unit and 756 integration tests in
+normal, mapped and isolated source-package runs on Apple Silicon with
+GHC 9.12.4, librdkafka 2.15.0 and Redpanda v26.2.1. Four nonthreaded
+cases and 43 tooling checks passed. Both generated foreign calls are safe.
+The inventory lists the fatal query once. Binding, documentation and Cabal
+checks passed. ADR-6 now records why the poll and diagnostic queries differ.
+
+The mapped source fingerprint is
+`ac551f61a3ef985edbba8e690a5598a356a9109ee35b05e00ea2c3e546816aac`.
+The code-only wrapper ran 1,081 times and the diagnostic wrapper 12 times.
+Neither had a missed tick. All 264 existing classifications in the two edited
+modules still refer to unchanged source lines, including 78 moved by three
+lines. No handwritten miss was unexplained.
+
+The default `just coverage-check` lacks 26 external registrations. The
+candidate passed all 17 authentication cases and all nine broker cases on
+run-owned Apache Kafka 4.4.0 with Java 21.0.11. The first broker run reported
+`UNKNOWN_TOPIC_OR_PART` before the cooperative sync split. The complete
+fresh-fixture rerun passed without code changes. Checking the combined
+evidence with `python3 scripts/check-coverage.py --evidence dist-compatibility/plan26/combined.json`
+leaves only four stale rows. Keep the previous fingerprints for `ENV-linux`,
+`ENV-newer`, `ENV-topic-configuration-policy` and `ENV-producer-native-headers`
+until their respective platforms, broker policies and native heap diagnostics
+are qualified again.
+
+The unreleased 1.1.0.0 source archive had SHA-256
+`abdee6244ae79c37aba9f76b3c827a506780674a002a45a032766cf0e1c59e59`.
+All four components built inside its extraction. All 108 runtime, test,
+example, tooling and Cabal files matched. A scratch clone of
+`mori://shinzui/kafka-effectful` at `75b5676c58eee3f333d3438aac1fbef53672a6a6`
+used that extraction in place of the previous dependency in all five
+components. Its build and 44 tests passed. A versioned release still needs
+its own candidate validation.
+
+Commit `de7b5fbe21077839048b7d1375796edd3cff5e39` in
+`mori://shinzui/rdkafka-hs-kenshou` records the verification changes.
+All three local cohorts built and the refreshed head payload check passed.
+The 49-run `just bench-check` passed. Its shorter idle workload measured
+a difference of +202.53 bytes per poll for head and +6,763.90 for the
+historical release. BUG-2 still reproduced on all three clients. The
+two short producer comparisons were inconclusive overall, as permitted
+by this check. The five-pair deliberate slowdown registered a regression.
+The head and baseline used identical workload settings, runtime fingerprints,
+native versions and broker versions. The verification script accepts both
+signs at 1,024 and rejects both at 1,024.1. Only the historical Hackage pin
+uses the old open interval of 6,000 to 11,000 bytes. The candidate drain
+measured 6,316.783552 bytes per 1 KiB record. [IR-6](../improvement-requests/6-poll-for-records-without-allocating-a-buffer-for-a-fatal-error-s-text.md#candidate-evidence)
+records the client identities, local result directories and measurements.
+
+Resume at Milestone 3 after separate release, upload and paid-cell approval.
+The published payload for `released` still identifies the original Hackage
+1.1.0.0. Rebuild and verify the actual release before making comparisons.
+No friction entries required triage.
+
 ## Context and Orientation
 
-`pollMessage`, `pollMessageAttributed` and `pollMessageBatch` in `src/Kafka/Consumer.hs` all call `pollFatalError` before serving records. It discards the description returned by `rdKafkaFatalError` in `src/Kafka/Internal/RdKafka.chs`. That wrapper allocates `nErrorBytes`, initializes the first byte and calls `peekCText` even on success. The public `consumerFatalError` uses both fields and must keep the full wrapper. Other functions also use `nErrorBytes`.
+`pollMessage`, `pollMessageAttributed` and `pollMessageBatch` in `src/Kafka/Consumer.hs` all call `pollFatalError` before serving records. It now calls `rdKafkaFatalErrorCode` with no text buffer. Previously it discarded the description returned by `rdKafkaFatalError` in `src/Kafka/Internal/RdKafka.chs`. That wrapper allocates `nErrorBytes`, initializes the first byte and calls `peekCText` even on success. The public `consumerFatalError` still uses both fields. Other functions also use `nErrorBytes`.
 
 In `mori://confluentinc/librdkafka` (paths relative to the Mori project root, source artifact URIs pending), `librdkafka/src/rdkafka.c` reads the stored code in `rd_kafka_fatal_error`. Only a raised error takes a read lock and calls `rd_snprintf`. `librdkafka/src/rdkafka_txnmgr.c` uses `NULL, 0` to request only the code. The header `librdkafka/src/rdkafka.h` also declares the test injection function.
 
@@ -106,7 +161,7 @@ On an empty assigned topic in each mode require at least one code query, zero te
 
 For priority, add a test-only C helper that calls `rd_kafka_test_fatal_error` on the live fixture with `RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID` and a distinctive reason. Keep the consumer alive through the call, use a safe foreign import and require successful injection. Keep the real broker fencing cases as the independent check.
 
-Before injection in sync mode, buffer a record via `pollConsumerEvents` with a bounded timeout. Use `withMessageFault 16` (observe a real sync record without changing it) and the `balanced 1` assertions from `test-integration/Kafka/Integration/PublicConsumerContractTest.hs` to establish acquisition and release. End that observation before injection. Each single-record API must report fatal ahead of the buffered copy. A positive-size sync batch and zero-size async batch must each return `[Left (KafkaResponseError RdKafkaRespErrFatal)]`. Recover the injected cause and reason afterwards. Use the existing fenced cleanup pattern.
+Before injection in sync mode, buffer a record via `pollConsumerEvents` with a bounded timeout. Use `withMessageFault 16` (observe a real sync record without changing it) and the `balanced 1` assertions shared through `test-integration/Kafka/MessageTestSupport.hs` to establish acquisition and release. End that observation before injection. Each single-record API must report fatal ahead of the buffered copy. A positive-size sync batch and zero-size async batch must each return `[Left (KafkaResponseError RdKafkaRespErrFatal)]`. Recover the injected cause and reason afterwards. Use the existing fenced cleanup pattern.
 
 ### Milestone 2 — Measure idle allocation on a fixed candidate
 

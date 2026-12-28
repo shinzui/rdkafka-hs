@@ -5,9 +5,9 @@ description: Have the consumer's polls ask librdkafka for a raised fatal error w
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T11:42:53Z"
-timestamp: 2026-12-27T23:05:34Z
+timestamp: 2026-12-27T23:58:00Z
 requestId: IR-6
-status: proposed
+status: in-progress
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/6-benchmark-rdkafka-hs-against-hw-kafka-client-and-set-regression-policies
 targetPlan: docs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md
 acceptanceCriteria:
@@ -191,3 +191,45 @@ Since the native call is one atomic read, an unsafe foreign call would do for it
 would take the cost of a safe call off every poll as well. That, and the remaining
 difference to the baseline, are worth a profile once the buffer is gone; they are not
 part of this request's acceptance.
+
+
+## Candidate evidence
+
+On 2026-12-27, commit `c7ff086af28a89ac9d7a28f25217af2cd127a382` passed
+the original broker fencing tests and the new per-call checks in both modes.
+All three healthy polls requested a code without a text buffer. A raised
+fatal error took priority over buffered data and batch validation.
+The diagnostic query returned the original cause and reason.
+
+The following local runs are relative to `mori://shinzui/rdkafka-hs-kenshou`
+(run artifact URIs pending). Verification commit
+`de7b5fbe21077839048b7d1375796edd3cff5e39` pins the candidate.
+Both clients used GHC 9.12.4 on Apple Silicon,
+librdkafka 2.15.0, Redpanda v26.2.1 and the same runtime settings. The
+`head` build used the Git commit above even though its package version
+still reads 1.1.0.0.
+
+The `hw-baseline` cohort (hw-kafka-client 5.3.0) allocated
+3885.3051224944315 bytes per idle poll over 1,796 polls.
+Its descriptor SHA-256 was
+`7628e0b6424bd91a71eee0fab2ce1a0e37675b222a23e9c29afcee9e4ce75eae` and
+its Cabal plan hash was
+`sha256:bbff4dcf8b5a2719fb74612cc8dfe0d0d63f4cf634777f3aa46c95c38ef7447d`.
+The result is in `runs/poll-idle-cost.dsNBGv/01a2b9ee-9bef-77c6-9cad-ccbac16621c2`.
+
+The `head` cohort (rdkafka-hs 1.1.0.0) allocated
+4095.057254030017 bytes per idle poll over 1,799 polls.
+Its descriptor SHA-256 was
+`f67ba1e6582f43c733f8877d0cea4b6fba74cb60885ee98ab6073fe6c9794719` and
+its Cabal plan hash was
+`sha256:bf645717e7072ca897ca7485b6173aee7d20e2aafe5bf994dbc3458dd9c07b09`.
+The result is in `runs/poll-idle-cost.Ujea0J/01a2b9ef-1b1d-7224-b40b-a1fd288adc43`.
+
+The unrounded difference was +209.75213153558525 bytes per poll, within
+the 1,024-byte limit. The single-record `head` drain allocated 6,316.783552
+bytes per 1,024-byte record over one million measured records after 20,000
+warm-up records. All 1,020,000 records were stored and read without errors.
+The result is in `runs/drain-throughput.aLbyts/01a2b9ef-992d-7381-bf40-bcb8154bef35`.
+
+AC-1 and AC-2 passed on the candidate. AC-3 remains open for a verified
+published tag, a release drain and controlled comparisons of that release.
