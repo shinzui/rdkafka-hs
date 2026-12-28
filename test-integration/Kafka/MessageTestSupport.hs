@@ -1,4 +1,4 @@
-module Kafka.MessageTestSupport (PollStat (..), beginPollProbe, observePoll, openGate, pollStat, awaitStat, withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
+module Kafka.MessageTestSupport (PollStat (..), queuedRecords, beginPollProbe, observePoll, openGate, pollStat, awaitStat, withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
 
 import Control.Concurrent (runInBoundThread, threadDelay)
 import Control.Exception (bracket, bracket_, onException)
@@ -100,3 +100,6 @@ awaitStat :: PollStat -> Int -> IO ()
 awaitStat key target = do
   let loop = pollStat key >>= \n -> if n >= target then pure () else threadDelay 1000 >> loop
   timeout 3000000 loop >>= maybe (assertFailure ("did not reach " <> show (key, target))) pure
+
+-- Borrow only on the live, assigned client, before any destroyer starts.
+foreign import ccall safe "rdkafka_hs_test_poll_queued" queuedRecords :: IO CInt

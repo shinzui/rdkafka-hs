@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-28
+* **Update**: Record poll admission and drain before destruction in ADR-1, limit fatal priority to live polls in ADR-6 and clarify message ownership across retries in ADR-18.
+
 ## 2026-12-27
 * **Update**: Clarify ADR-6 on code-only fatal checks, poll priority and on-demand diagnostics.
 

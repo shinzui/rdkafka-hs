@@ -220,26 +220,19 @@ newConsumer props (Subscription ts tp)
 newAssignedConsumer :: (MonadIO m) => ConsumerProperties -> m (Either KafkaError KafkaConsumer)
 newAssignedConsumer props = newConsumer props mempty
 
--- | Polls a single message
+-- | Poll one record. Zero makes a nonblocking attempt, @-1@ waits indefinitely,
+-- and an ordinary empty wait returns @Left (KafkaResponseError RdKafkaRespErrTimedOut)@.
 --
--- If a /fatal/ error has been raised on this client, this returns
--- @Left ('KafkaResponseError' 'RdKafkaRespErrFatal')@ immediately, without
--- polling, and keeps doing so on every subsequent call. A fatal error is
--- permanent — librdkafka halts all consumer group activity for the client and
--- the only remedy is to close the consumer — so it is reported until the
--- consumer is closed rather than delivered once and forgotten.
+-- 'destroyConsumer' ends an idle wait with @Left (KafkaResponseError RdKafkaRespErrState)@.
+-- Once destruction closes admission, later calls return the same error without
+-- touching the client. A poll that already acquired a record or error keeps it.
 --
--- This matters most in 'CallbackPollModeAsync'. There the application drains a
--- side queue, while consumer errors — including the fatal one — are delivered
--- only on librdkafka's consumer queue, which the background callback-poll loop
--- drains. Before this check existed, a fatal error was therefore unobservable
--- in async mode: the application simply polled an empty side queue forever. It
--- could not be observed through @error_cb@ either, because librdkafka returns
--- consumer errors to the application as messages and never routes them to the
--- error callback.
---
--- Use 'consumerFatalError' to recover the underlying cause of the fatal error
--- and its human readable description.
+-- On a live consumer every admitted call checks for fatal errors before
+-- delivering records. A raised fatal error gives
+-- @Left (KafkaResponseError RdKafkaRespErrFatal)@ until shutdown. In async
+-- mode the background thread serves consumer errors on a different queue,
+-- so this check also reports fatal errors when the record queue is empty.
+-- Use 'consumerFatalError' on the live client for the underlying cause and text.
 pollMessage ::
   (MonadIO m) =>
   KafkaConsumer ->
@@ -256,7 +249,11 @@ pollMessage c timeout =
 -- librdkafka attached to the errored message, so an application can tell, for
 -- example, which partition a 'RdKafkaRespErrPartitionEof' belongs to.
 --
--- A raised fatal error is reported first, as by 'pollMessage', as
+-- An idle poll interrupted by 'destroyConsumer' and every poll after admission
+-- closes return @Left (ConsumerMessageError (KafkaResponseError RdKafkaRespErrState) Nothing Nothing Nothing)@.
+-- An acquired result retains its origin. Refused polls make no native calls.
+--
+-- On a live client a raised fatal error is reported first, as by 'pollMessage', as
 -- @'ConsumerMessageError' ('KafkaResponseError' 'RdKafkaRespErrFatal')@ with
 -- no origin; so is a poll timeout, as 'RdKafkaRespErrTimedOut'.
 pollMessageAttributed ::
@@ -330,32 +327,30 @@ waitForRecords c (Timeout ms) withLock stopped empty readSlice = go FirstRead
               else attempt budget (fromInteger (min 50 ((remaining + 999999) `div` 1000000)))
     attempt next wait = maybe (Left next) Right <$> readSlice wait
 
--- | Polls up to 'BatchSize' messages.
--- A normal timeout returns an empty batch; native acquisition failures and
--- per-record decoding failures remain errors. Zero size
--- returns an empty batch; negative or unrepresentable sizes return a bad
--- specification. Native acquisition and message decoding errors remain errors.
+-- | Poll up to 'BatchSize' records. An empty wait returns @[]@. The first
+-- nonempty native read returns immediately, so a partial batch can arrive
+-- before the full timeout. Acquisition and decoding errors remain errors.
 --
--- This API is not available when 'CallbackPollMode' is set to 'CallbackPollModeSync'.
+-- 'destroyConsumer' ends an idle wait with @[Left (KafkaResponseError RdKafkaRespErrState)]@.
+-- After admission closes, all sizes and both modes return that result without
+-- native calls. An acquired batch finishes copying and releasing its members.
 --
--- As with 'pollMessage', if a fatal error has been raised on this client this
--- returns a single-element batch
--- @['Left' ('KafkaResponseError' 'RdKafkaRespErrFatal')]@ immediately and keeps
--- doing so on every subsequent call. This fatal path is distinct from an
--- ordinary empty batch, which means "no messages
--- available", but a fatal error means the consumer is permanently dead.
+-- On a live client a fatal error takes priority and returns
+-- @[Left (KafkaResponseError RdKafkaRespErrFatal)]@. Otherwise synchronous
+-- mode returns a single 'KafkaBadSpecification'. In async mode zero size
+-- returns @[]@ and negative or unrepresentable sizes are rejected.
 pollMessageBatch ::
   (MonadIO m) =>
   KafkaConsumer ->
   Timeout ->
   BatchSize ->
   m [Either KafkaError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString))]
-pollMessageBatch c@(KafkaConsumer _ KafkaConf {kcfgMessagesQueue = qr}) (Timeout ms) (BatchSize b) =
-  liftIO $ withForeignPtr (getRdKafka c) $ \_ ->
+pollMessageBatch c timeout (BatchSize b) =
+  liftIO $ withRecordPoll (getKafkaConf c) [Left shutdownError] $ withForeignPtr (getRdKafka c) $ \_ ->
     pollFatalError c >>= \case
       Just err -> pure [Left err]
       Nothing -> do
-        mbq <- readIORef qr
+        mbq <- getRdMsgQueue c
         case mbq of
           Nothing -> return [Left $ KafkaBadSpecification "Calling pollMessageBatch while CallbackPollMode is set to CallbackPollModeSync."]
           Just q
@@ -364,10 +359,11 @@ pollMessageBatch c@(KafkaConsumer _ KafkaConf {kcfgMessagesQueue = qr}) (Timeout
             | b == 0 -> pure []
             | otherwise -> do
                 pollConsumerEvents c Nothing
-                whileNoCallbackRunning c $
+                waitForRecords c timeout (whileNoCallbackRunning c) [Left shutdownError] [] $ \ms ->
                   bracket (rdKafkaConsumeBatchQueue q ms b) releaseBatch $ \case
-                    Left code -> pure [Left (KafkaResponseError code)]
-                    Right messages -> traverse copyMessagePtr messages
+                    Left code -> pure (Just [Left (KafkaResponseError code)])
+                    Right [] -> pure Nothing
+                    Right messages -> Just <$> traverse copyMessagePtr messages
   where
     releaseBatch (Left _) = pure ()
     releaseBatch (Right messages) = mapM_ (\message -> withForeignPtr message rdKafkaMessageDestroy) messages
@@ -738,33 +734,39 @@ closeConsumer (KafkaConsumer (Kafka k) KafkaConf {kcfgMessagesQueue = qr, kcfgCa
       pure (ClientClosed, res)
     state -> pure (state, Nothing)
 
--- | Destroys the consumer's librdkafka client now, synchronously and exactly
--- once: stops the background callback-poll loop (waiting for a poll in
--- progress), releases the message queue, and runs the client's finalizer,
--- @rd_kafka_destroy_flags@ with @RD_KAFKA_DESTROY_F_NO_CONSUMER_CLOSE@. When it
--- returns, librdkafka's threads have stopped and its broker connections are
--- closed, without waiting for a garbage collection.
+-- | Destroy the client synchronously, once, without a graceful group close
+-- or offset commit. Concurrent destroyers wait for the same cleanup. Repeated
+-- destruction and 'closeConsumer' after destruction are safe.
 --
--- It does not leave the consumer group gracefully or commit offsets; call
--- 'closeConsumer' first for that. Destroying again, or closing after
--- destroying, does nothing; concurrent calls wait until the destruction has
--- finished. If a destroy is interrupted by an asynchronous exception, a later
--- call completes it.
+-- Safe during 'pollMessage', 'pollMessageAttributed' and 'pollMessageBatch'.
+-- Under the lifecycle lock, destruction atomically closes admission to these
+-- calls. Idle polls and later calls return 'RdKafkaRespErrState' in their
+-- respective error forms. Acquired records and errors finish normally.
+-- Destruction waits for all admitted polls to finish native cleanup, stops
+-- callback polling, releases the queue and runs the existing client finalizer
+-- with @RD_KAFKA_DESTROY_F_NO_CONSUMER_CLOSE@. Broker connections are then
+-- closed. Retry an interrupted destroy to complete it. Admission stays closed.
 --
--- Every other operation on the consumer is invalid once this has been called,
--- including 'consumerClosed'. Serialize normal operations with teardown, and do
--- not call this from a librdkafka callback.
+-- Idle reads check shutdown at most every 50 ms of native waiting. With a
+-- responsive threaded runtime and prompt callbacks, the tested bound is one
+-- second from destroy entry, even during a 30-second idle poll. Scheduler stalls,
+-- blocking callbacks and large copies can extend shutdown.
+--
+-- Serialize graceful close with polls and all other operations (including
+-- commits, seeks, 'consumerClosed' and 'pollConsumerEvents') with teardown.
+-- Never destroy from a callback. Only record polls, close and destroy are safe
+-- after destruction.
 destroyConsumer :: (MonadIO m) => KafkaConsumer -> m ()
-destroyConsumer (KafkaConsumer (Kafka k) conf@KafkaConf {kcfgMessagesQueue = qr, kcfgCallbackPollStatus = statusVar, kcfgLifecycle = lifecycle, kcfgPendingMessages = pending}) = liftIO $
-  modifyMVarMasked_ lifecycle $ \case
+destroyConsumer (KafkaConsumer (Kafka k) conf) = liftIO $
+  modifyMVarMasked_ (kcfgLifecycle conf) $ \case
     ClientDestroyed -> pure ClientDestroyed
     _ -> do
       drainRecordPolls conf
       -- Each step is safe to repeat, so a destroy interrupted before it
       -- published ClientDestroyed can be completed by the next call.
-      modifyMVarMasked_ statusVar (const (pure CallbackPollDisabled))
-      atomicModifyIORef' pending (const (emptyPendingMessages, ()))
-      releaseMessageQueue qr
+      modifyMVarMasked_ (kcfgCallbackPollStatus conf) (const (pure CallbackPollDisabled))
+      resetPendingMessages conf
+      releaseMessageQueue (kcfgMessagesQueue conf)
       finalizeForeignPtr k
       pure ClientDestroyed
 

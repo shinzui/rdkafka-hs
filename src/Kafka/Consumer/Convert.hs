@@ -198,14 +198,11 @@ copyMessagePtr pointer = first cmeError <$> copyMessagePtrAttributed pointer
 
 copyMessagePtrAttributed :: RdKafkaMessageTPtr -> IO (Either ConsumerMessageError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString)))
 copyMessagePtrAttributed ptr =
-  withForeignPtr ptr $ \realPtr ->
-    if realPtr == nullPtr
-      then (\err -> Left (ConsumerMessageError err Nothing Nothing Nothing)) . kafkaRespErr <$> getErrno
-      else do
-        message <- peek realPtr
-        if err'RdKafkaMessageT message /= RdKafkaRespErrNoError
-          then Left <$> attributed (err'RdKafkaMessageT message) message
-          else mkRecord message realPtr
+  withForeignPtr ptr $ \realPtr -> do
+    message <- peek realPtr
+    if err'RdKafkaMessageT message /= RdKafkaRespErrNoError
+      then Left <$> attributed (err'RdKafkaMessageT message) message
+      else mkRecord message realPtr
   where
     attributed code msg = do
       topic <-

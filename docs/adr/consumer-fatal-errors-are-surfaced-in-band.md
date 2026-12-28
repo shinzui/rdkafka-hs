@@ -1,8 +1,8 @@
 ---
 type: Architecture Decision Record
 title: Consumer fatal errors are surfaced in-band
-description: Once librdkafka raises a fatal error on a consumer, all three record polls return KafkaResponseError RdKafkaRespErrFatal on every call in both callback poll modes, consumerFatalError returns the cause, and the background loop destroys what it polls.
-timestamp: 2026-12-27T23:42:53Z
+description: Once librdkafka raises a fatal error on a consumer, all three record polls return KafkaResponseError RdKafkaRespErrFatal on each admitted call in both callback poll modes, consumerFatalError returns the cause, and the background loop destroys what it polls.
+timestamp: 2026-12-28T06:05:27Z
 generated:
   by: claude-code/claude-opus-5-5
   at: "2026-10-22T00:36:35Z"
@@ -28,6 +28,10 @@ this library must provide and that the fix can only live in the binding.
 
 ## Decision
 
+[ADR-1](consumer-queue-and-teardown-ownership.md) limits the fatal rule to
+admitted polls. Once destruction closes admission, all new record polls
+return the state error without querying the native client.
+
 Before serving pending records, validating a batch or reading a queue,
 `pollMessage`, `pollMessageAttributed` and `pollMessageBatch` query only the
 fatal code. Passing a null pointer and zero size to `rd_kafka_fatal_error`
@@ -36,8 +40,8 @@ leaves the stored cause and text available to `consumerFatalError`.
 
 Once a fatal error has been raised, a plain poll returns
 `Left (KafkaResponseError RdKafkaRespErrFatal)` (a singleton batch for
-`pollMessageBatch`, an error without origin for `pollMessageAttributed`) without polling, in both callback poll modes, until the consumer
-is closed. The generic code is used in both modes because it is what librdkafka
+`pollMessageBatch`, an error without origin for `pollMessageAttributed`) without polling, in both callback poll modes, while admission
+remains open on a live client. The generic code is used in both modes because it is what librdkafka
 itself hands a sync-mode application. `consumerFatalError` returns the underlying
 cause and librdkafka's description, for example
 `RdKafkaRespErrFencedInstanceId`.

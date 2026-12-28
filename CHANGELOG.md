@@ -7,6 +7,15 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ## [Unreleased]
 
+### Fixed
+
+- `destroyConsumer` now waits for record polls to release their native
+  resources. Idle and subsequent polls report `RdKafkaRespErrState`.
+
+### Changed
+
+- Async batch polls can return a partial batch before the full timeout.
+
 ## [1.1.0.1] - 2026-12-27
 
 ### Changed

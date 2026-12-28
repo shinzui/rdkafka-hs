@@ -8,7 +8,7 @@ rdkafka-hs is the maintained successor of
 [hw-kafka-client](https://github.com/haskell-works/hw-kafka-client), whose last
 Hackage release, 5.3.0, dates from 2023. It contains the full upstream history,
 the upstream commits that were never released, and fixes dependents needed,
-most importantly that a consumer fatal error is reported from every poll
+most importantly that a consumer fatal error is reported from every live poll
 instead of being silently swallowed in the default callback poll mode. See
 [CHANGELOG.md](CHANGELOG.md) for everything that differs from hw-kafka-client
 5.3.0.
@@ -50,7 +50,7 @@ field names are the same. GHC 9.12 and librdkafka 2.15 are required (see
 Requirements). Behaviour worth knowing when you switch:
 
 - A consumer fatal error (for example a static group member fenced by another
-  consumer with the same `group.instance.id`) is now reported by every poll as
+  consumer with the same `group.instance.id`) is now reported by every live poll as
   `Left (KafkaResponseError RdKafkaRespErrFatal)`, in both callback poll modes;
   `consumerFatalError` returns the cause. In `CallbackPollModeAsync` it used to
   be unobservable. A fatal consumer must be recreated.
@@ -65,8 +65,8 @@ Requirements). Behaviour worth knowing when you switch:
   records to `pollMessage`.
 - `closeConsumer` leaves the group gracefully but never frees the client,
   which waits for its garbage-collector finalizer; it can block against an
-  unresponsive broker. `destroyConsumer` frees the client immediately, within a
-  bound. Close first if you need a graceful departure.
+  unresponsive broker. `destroyConsumer` waits for record polls to finish native
+  cleanup and frees the client synchronously. Close first if you need a graceful departure.
 
 ## Requirements
 
@@ -176,8 +176,8 @@ syncProps = brokersList ["localhost:9092"]
 ### Fatal errors
 
 Some errors are permanent: once librdkafka raises a fatal error on a consumer,
-it stops all group activity, and the only remedy is a new consumer. Every poll
-then returns `Left (KafkaResponseError RdKafkaRespErrFatal)`, in both poll modes,
+it stops all group activity, and the only remedy is a new consumer. Until destruction closes admission, each
+plain poll returns `Left (KafkaResponseError RdKafkaRespErrFatal)`, in both poll modes,
 and `consumerFatalError` returns the underlying cause:
 
 ```haskell
@@ -190,6 +190,7 @@ consumeLoop consumer =
       cause <- consumerFatalError consumer
       putStrLn ("consumer is permanently broken: " <> show cause)
       -- close or destroy it, then create a new consumer
+    Left (KafkaResponseError RdKafkaRespErrState) -> pure () -- shutdown
     Left err -> print err >> consumeLoop consumer
 ```
 
@@ -285,9 +286,34 @@ scanPartition =
 group rebalance at once) and commits offsets if auto-commit is enabled. It does
 not free the librdkafka client, which otherwise waits for a garbage collection,
 and it can block against an unresponsive broker. `destroyConsumer` stops the
-consumer's threads and closes its broker connections before it returns; every
-other operation on the consumer is invalid afterwards. Closing and destroying
-are each safe to repeat.
+consumer's threads and closes its broker connections before it returns.
+Closing and destroying are each safe to repeat. Concurrent destroyers wait
+for the same cleanup.
+
+You can call `destroyConsumer` while another thread waits in a record poll.
+Destruction first stops admitting new polls. A poll that already acquired
+records or an error finishes normally, including native message cleanup.
+An idle poll interrupted by shutdown and any poll started after admission
+closes return the following results, even after destruction finishes.
+
+| Call | Shutdown result, with `err = KafkaResponseError RdKafkaRespErrState` |
+| --- | --- |
+| `pollMessage` | `Left err` |
+| `pollMessageAttributed` | `Left (ConsumerMessageError err Nothing Nothing Nothing)` |
+| `pollMessageBatch` | `[Left err]` for every size and mode |
+
+Refused polls make no native calls. If a destroyer is interrupted, retry
+destruction. Admission stays closed. Idle reads wait at most 50 ms at a time,
+including for an infinite timeout. An async batch returns the first nonempty
+result, which may be a partial batch before the full timeout. In both callback
+modes the integration tests require destruction within one second during a
+30-second idle poll on a responsive threaded runtime. Blocking callbacks,
+scheduler stalls and large copies can extend that time.
+
+Finish polling before graceful close. Serialize commits, seeks, explicit
+callback polling and other operations with teardown, including diagnostic
+queries. Never destroy from a callback. After destruction only record polls,
+close and destroy are safe.
 
 ```haskell
 shutdownConsumer :: KafkaConsumer -> IO ()

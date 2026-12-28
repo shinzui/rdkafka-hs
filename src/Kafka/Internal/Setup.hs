@@ -42,7 +42,7 @@ import Kafka.Internal.RdKafka (CCharBufPointer, RdKafkaConfResT (..), RdKafkaCon
 import Kafka.Types (Headers, KafkaError (..), Millis, PartitionId, TopicName)
 
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, readMVar, tryPutMVar)
-import Control.Exception (finally, mask, throw, throwIO)
+import Control.Exception (evaluate, finally, mask, throw, throwIO)
 import Control.Monad (void, when)
 import Data.ByteString (ByteString)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
@@ -115,7 +115,7 @@ withRecordPoll :: KafkaConf -> a -> IO a -> IO a
 withRecordPoll conf refused action = mask $ \restore -> do
   admitted <- atomicModifyIORef' ref $ \s ->
     if stopping s then (s, False) else (s {activePolls = activePolls s + 1}, True)
-  if admitted then restore action `finally` leave else pure refused
+  if admitted then restore (action >>= evaluate) `finally` leave else pure refused
   where
     ref = kcfgPollState conf
     leave = do
@@ -204,7 +204,16 @@ newTopicConf :: IO TopicConf
 newTopicConf = TopicConf <$> newRdKafkaTopicConfT
 
 newKafkaConf :: IO KafkaConf
-newKafkaConf = KafkaConf <$> newRdKafkaConfT <*> newIORef Nothing <*> newMVar CallbackPollEnabled <*> newMVar ClientOpen <*> newCallbackOwner <*> newIORef emptyPendingMessages <*> newIORef (PollState False 0) <*> newEmptyMVar
+newKafkaConf =
+  KafkaConf
+    <$> newRdKafkaConfT
+    <*> newIORef Nothing
+    <*> newMVar CallbackPollEnabled
+    <*> newMVar ClientOpen
+    <*> newCallbackOwner
+    <*> newIORef emptyPendingMessages
+    <*> newIORef (PollState False 0)
+    <*> newEmptyMVar
 
 kafkaConf :: KafkaProps -> IO KafkaConf
 kafkaConf overrides = do

@@ -73,6 +73,13 @@ void rdkafka_hs_poll_queue_created(rd_kafka_t *client, rd_kafka_queue_t *queue) 
   pthread_mutex_unlock(&lock);
 }
 
+int rdkafka_hs_test_poll_queued(void) {
+  pthread_mutex_lock(&lock);
+  rd_kafka_queue_t *queue = poll_queue;
+  pthread_mutex_unlock(&lock);
+  return queue ? (int)rd_kafka_queue_length(queue) : -1;
+}
+
 void rdkafka_hs_poll_releasing(rd_kafka_t *client, rd_kafka_queue_t *queue) {
   pthread_mutex_lock(&lock);
   if ((client && client == poll_client) || (queue && queue == poll_queue)) {
@@ -347,7 +354,7 @@ rd_kafka_resp_err_t rd_kafka_message_headers(const rd_kafka_message_t *message,
       pthread_mutex_unlock(&lock);
       return RD_KAFKA_RESP_ERR__BAD_MSG;
     }
-    if (index == 1 && mode == 3) boundary();
+    if (index == 1 && (mode == 3 || (worker && mode == 1))) boundary();
     if (index == 0 && (mode == 11 || mode == 14)) boundary();
     if ((index == 1 && (mode == 1 || mode == 6)) || (index == 0 && (mode == 12 || mode == 15))) {
       *headers = NULL;

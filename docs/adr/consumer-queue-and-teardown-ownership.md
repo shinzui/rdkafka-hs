@@ -2,7 +2,7 @@
 type: Architecture Decision Record
 title: Consumer queue and teardown ownership
 description: Manual assignment shares subscription queue routing, and destroyConsumer synchronously stops polling, releases queue references and destroys the client without a graceful group close.
-timestamp: 2026-10-24T22:12:14Z
+timestamp: 2026-12-28T06:05:27Z
 generated:
   by: codex-cli/gpt-6-astra
   at: "2026-10-22T00:05:10Z"
@@ -29,14 +29,16 @@ on the resulting destination queue. Queue acquisition, forwarding and release
 must have explicit ownership, with no record-loss interval during assignment.
 
 `closeConsumer` remains the graceful group-close operation. `destroyConsumer`
-stops callback polling, releases owned queue references and synchronously runs the
+drains admitted record polls, stops callback polling, releases owned queue references and synchronously runs the
 existing client finalizer with `NO_CONSUMER_CLOSE`. It does not first perform a
 potentially blocking graceful group close. Callers wanting graceful departure
 close before destroying. Concurrent destroy calls join the same cleanup and return
 only after it finishes; cleanup is not skipped because a flag was set early.
 
-Applications serialize other operations with teardown and do not destroy from a
-librdkafka callback. Event descriptors must stay open until notification has been
+Only `pollMessage`, `pollMessageAttributed` and `pollMessageBatch` may overlap
+immediate destruction. Serialize polls with graceful close and serialize
+commits, seeks, explicit callback polls and other ordinary operations with
+teardown. Never destroy from a librdkafka callback. Event descriptors must stay open until notification has been
 disabled or the client has been destroyed. A queue notification indicates a queue
 transition, not a promise of a record or notification of every fatal state; async
 applications retain bounded fatal-state checks when waiting for records.
@@ -64,13 +66,33 @@ Lifetime state is a `ClientLifecycle` (`ClientOpen`, `ClientClosed`,
 moves an open consumer to closed and is otherwise a no-op returning `Nothing`; it
 now also clears the message-queue reference it releases. `destroyConsumer`
 holds the `MVar` for the whole teardown with asynchronous exceptions masked:
-it disables callback polling (waiting for an in-flight poll), clears and
+it drains record polls, disables callback polling (waiting for an in-flight poll), clears and
 releases the message queue, and runs `finalizeForeignPtr` on the client, whose
 `NO_CONSUMER_CLOSE` finalizer remains the only deallocator. Concurrent callers
 block on the `MVar` until the teardown is done. An interrupted teardown leaves
 the previous state in place, and every step is safe to repeat, so the next call
 completes it. The garbage-collector finalizer is now only a safety net for
 consumers that are never destroyed.
+
+[Plan 25](../plans/25-make-consumer-destruction-safe-during-record-polls.md)
+adds an atomic stopping flag and active count independent of native handles.
+Under the lifecycle lock, destruction closes admission before waiting for
+the last admitted poll to signal completion. Poll exit runs masked after
+message cleanup and never needs the lifecycle lock. A cancelled destroyer
+leaves admission closed and a later one can still observe the signal.
+Neither the callback lock nor a caller's full timeout can block this signal
+during an ordinary idle read.
+
+The flag takes priority over fatal checks, mode and size validation on new
+calls. Idle and refused polls return `KafkaResponseError RdKafkaRespErrState`
+as a plain error, an attributed error without origin or a singleton batch.
+Acquired results finish normally. A monotonic deadline limits native waits
+to 50 ms each, including repeated waits for an indefinite poll. The tested
+bound for destruction during a 30-second idle poll is one second on a
+responsive threaded runtime with prompt callbacks. Scheduler stalls,
+blocking callbacks and large copies can extend it. The drain guarantees
+native cleanup before release. User code after poll return may be scheduled
+later.
 
 A second, explicit `rd_kafka_destroy` path was rejected: alongside the
 registered finalizer it would allow a double free, and finalizing the existing
