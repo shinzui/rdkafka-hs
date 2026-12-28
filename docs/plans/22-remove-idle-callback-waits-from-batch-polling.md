@@ -45,7 +45,7 @@ When records are already waiting, an application should be able to read a full b
 
 - [x] 2026-12-28. All 8,000 deliveries were confirmed. With 7,999 queued, twenty full batches passed identity and ordering checks. Only latency failed at 209.817 ms.
 - [x] 2026-12-28. Moving the delay outside the lock reduced the upper middle time to 2.290, 2.119 and 2.440 ms in fresh groups. The rollback reproduced the failure at 209.407 ms.
-- [ ] Background callbacks progress without spinning, batch work excludes callbacks, and teardown and existing polling contracts pass their regression checks.
+- [x] 2026-12-28. All six callback and batch cases passed, including exclusion in both directions and ordered teardown. All 78 unit tests, 799 integration tests and documentation checks passed.
 
 ## Surprises & Discoveries
 
@@ -59,7 +59,7 @@ On 2026-12-28, preserve the per-read lock and shutdown checks from Plan 25. Chan
 
 ## Outcomes & Retrospective
 
-The original loop took 205.547 / 209.817 / 212.750 ms (minimum / upper middle / maximum). An earlier baseline with the same depth and twenty full batches, checking the records after the last call, took 204.409 / 208.621 / 214.271 ms. Both failed only on latency.
+The original loop took 205.547 / 209.817 / 212.750 ms (minimum / upper middle / maximum) with 7,999 queued, twenty full batches and no errors. An earlier baseline with the same depth and twenty full batches, checking the records after the last call, took 204.409 / 208.621 / 214.271 ms. Both failed only on latency.
 
 Every comparison below returned twenty full batches with zero errors and contiguous offsets. The three times in each row are milliseconds.
 
@@ -75,6 +75,10 @@ Restored run 3        3999      2.242           2.440      3.594
 All six `batch-ready` cases passed in a clean build. The idle consumer received an assignment without an application poll and made nine zero-time polls in 1,001.747 ms. A worker blocked behind the held assignment before either native read, then served one callback poll and delivered the record. In the reverse case no background poll entered during 250 ms of suspended copying. All three messages were released once and polling resumed. Both probes recorded zero overlap.
 
 Destruction closed admission while the callback ran and released neither handle until it returned. The queue and then the client were released once each with no callback poll active and no further poll in 250 ms. During the group join the first member read 134 full batches before revoking all four partitions. It received partitions 0 and 1, the second received 2 and 3, and full reads continued on the first.
+
+On 2026-12-28 the focused filters passed 146 destruction, 91 message, six fatal-error and 19 rebalance-error tests. The full run on the private Redpanda broker passed all 799 integration tests and measured 2.298 ms at the upper middle with 7,999 queued. All 78 unit tests, `just docs-check` and `git diff --check` passed. Mori reported an existing schema hash warning. There were no friction entries for this plan.
+
+The rollback isolated the idle delay as the cause of BUG-2. [ADR-1](../adr/consumer-queue-and-teardown-ownership.md) records why the loop must recheck polling status after sleeping. The 50 ms target applies to a ready queue without a running callback. Poll timeouts, subscription routing and the public API are unchanged.
 
 ## Context and Orientation
 

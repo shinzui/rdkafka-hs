@@ -6,7 +6,9 @@ generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T11:15:00Z"
 bugId: BUG-2
-status: reported
+status: fixed
+fixedVersion: unreleased
+resolution: The async thread now polls with zero timeout under the callback lock and sleeps outside it. With twenty full batches of 100 ready records per run, the upper middle time dropped from 209.817 ms to 2.119–2.440 ms.
 severity: degraded
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/6-benchmark-rdkafka-hs-against-hw-kafka-client-and-set-regression-policies
 affects: mori://shinzui/rdkafka-hs
@@ -36,6 +38,11 @@ reviews:
 # A batch poll waits a fifth of a second for the callback thread
 
 Implementation plan — [ExecPlan 22 · Remove idle callback waits from batch polling](../plans/22-remove-idle-callback-waits-from-batch-polling.md)
+
+The fix in `33abd8e` keeps the pre-batch callback poll and excludes callbacks
+through native record cleanup. The `public-contract.batch-ready` integration
+tests cover latency, callback progress, exclusion, destruction and rebalancing.
+The observations below describe the affected release.
 
 `pollMessageBatch` exists so that an application can take many records in one call.
 In rdkafka-hs 1.1.0.0 each call costs about a fifth of a second before it looks at

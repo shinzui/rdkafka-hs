@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-28
+* **Update**: Mark BUG-2 fixed on the default branch after reproducing the delay and checking the repaired loop against a blocking rollback.
+
 ## 2026-12-27
 
 * **Update**: Linked BUG-1, BUG-2 and BUG-3 to ExecPlans 21, 22 and 23 respectively. All three remain reported.
