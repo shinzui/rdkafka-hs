@@ -35,6 +35,8 @@ tests env =
       testCase "callback first" $ probe "callback",
       testCase "batch first" $ probe "batch",
       testCase "destroy during callback" $ probe "destroy",
+      testCase "retry expires waiting for the callback lock" $ probe "retry-timeout",
+      testCase "retry observes shutdown under the callback lock" $ probe "retry-stop",
       testCase "rebalance under load" $ withBacklog env "batch-handoff" handoff
     ]
   where
@@ -167,6 +169,8 @@ runBatchReadyProbe scenario = do
       case scenario of
         "callback" -> send "first" >> heldAssignment topic props callbackFirst
         "destroy" -> heldAssignment topic props destroyDuringCallback
+        "retry-timeout" -> bracket (subscribe topic props) destroyConsumer (retryAfterLock False)
+        "retry-stop" -> bracket (subscribe topic props) destroyConsumer (retryAfterLock True)
         "batch" -> do
           mapM_ send ["first", "second", "third"]
           bracket (subscribe topic props) destroyConsumer batchFirst
@@ -227,14 +231,48 @@ batchFirst c = do
       balanced 3
       await "background poll after copy" ((> before) <$> scheduleStat Background)
 
+-- Hold a second batch's pre-read callback poll while the first batch
+-- retries an empty slice. Neither a deadline nor shutdown permits the
+-- waiting retry to start a new native read after it regains the lock.
+retryAfterLock :: Bool -> KafkaConsumer -> IO ()
+retryAfterLock stop c =
+  withWorker release (batch (-1) (if stop then -1 else 500)) $ \tid first -> do
+    awaitStat BatchReads 1
+    withWorker release (batch 1 0) $ \_ second -> do
+      awaitStat ClientReads 2
+      await "retry blocked on callback lock" ((== ThreadBlocked BlockedOnMVar) <$> threadStatus tid)
+      before <- pollStat BatchReads
+      if stop
+        then withWorker release (destroyConsumer c) $ \_ done -> do
+          awaitClosed c
+          release
+          forM_ [first, second] $ \result ->
+            joinWorker result >>= (@?= [Left (KafkaResponseError RdKafkaRespErrState)])
+          joinWorker done
+          pollStat BatchReads >>= (@?= before)
+        else do
+          threadDelay 600000
+          release
+          joinWorker first >>= (@?= [])
+          joinWorker second >>= (@?= [])
+          -- Only the second batch's nonblocking read is allowed.
+          pollStat BatchReads >>= (@?= before + 1)
+  where
+    release = openGate 1
+    batch slot ms = observePoll slot (pollMessageBatch c (Timeout ms) (BatchSize 1))
+
+awaitClosed :: KafkaConsumer -> IO ()
+awaitClosed c =
+  await "closed admission" $
+    pollMessageBatch c (Timeout 0) (BatchSize 0) >>= \case
+      [Left (KafkaResponseError RdKafkaRespErrState)] -> pure True
+      [] -> pure False
+      other -> assertFailure (show other)
+
 destroyDuringCallback :: KafkaConsumer -> IO () -> IO ()
 destroyDuringCallback c release =
   withWorker release (destroyConsumer c) $ \_ done -> do
-    await "closed admission" $
-      pollMessageBatch c (Timeout 0) (BatchSize 0) >>= \case
-        [Left (KafkaResponseError RdKafkaRespErrState)] -> pure True
-        [] -> pure False
-        other -> assertFailure (show other)
+    awaitClosed c
     isEmptyMVar done >>= (@?= True)
     mapM pollStat [QueueRelease, ClientRelease] >>= (@?= [0, 0])
     release
