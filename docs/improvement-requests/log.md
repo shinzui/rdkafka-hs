@@ -2,6 +2,9 @@
 
 ## 2026-12-28
 
+* **Update**: Linked IR-7 to ExecPlan 27 for single-record poll performance. The request remains proposed.
+
+
 * **Completion**: IR-6 shipped in 1.1.0.1. Both controlled workloads passed their allocation limits. All 40 trials were verified and both comparisons were recomputed.
 
 * **Addition**: IR-7 tracks the single-record throughput and CPU regressions measured on 1.1.0.1 after the poll allocation fix.

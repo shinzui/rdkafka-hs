@@ -5,10 +5,11 @@ description: Close the throughput and processor time gaps that remain on the con
 generated:
   by: codex-cli/gpt-6.3-astra
   at: "2026-12-28T04:29:53Z"
-timestamp: 2026-12-28T04:29:53Z
+timestamp: 2026-12-28T18:27:07Z
 requestId: IR-7
 status: proposed
 origin: mori://shinzui/rdkafka-hs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls
+targetPlan: docs/plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md
 acceptanceCriteria:
   - id: AC-1
     statement: Identify the work responsible for the remaining cost of receiving a single record.
@@ -33,6 +34,8 @@ reviews:
 ---
 
 # Reduce the processor cost of single-record consumer polls
+
+[ExecPlan 27 — Reduce the processor cost of single-record consumer polls](../plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md) tracks this request.
 
 [Plan 26](../plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md)
 removed the unused text buffer from each poll. The [IR-6](6-poll-for-records-without-allocating-a-buffer-for-a-fatal-error-s-text.md)

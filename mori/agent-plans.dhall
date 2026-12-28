@@ -19,5 +19,10 @@ in  AgentPlans.AgentPlansCatalog::{
         , file = "docs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md"
         , status = AgentPlans.PlanStatus.NotStarted
         }
+      , AgentPlans.ExposedPlan::{
+        , kind = AgentPlans.PlanKind.ExecPlan
+        , file = "docs/plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md"
+        , status = AgentPlans.PlanStatus.NotStarted
+        }
       ]
     }
