@@ -136,12 +136,16 @@ rd_kafka_t *rd_kafka_new(rd_kafka_type_t type, rd_kafka_conf_t *conf, char *erro
   pthread_mutex_unlock(&lock);
   return result;
 }
+void rdkafka_hs_poll_queue_created(rd_kafka_t *, rd_kafka_queue_t *);
+void rdkafka_hs_poll_releasing(rd_kafka_t *, rd_kafka_queue_t *);
 void rdkafka_hs_callbacks_queue_created(rd_kafka_t *rk, rd_kafka_queue_t *queue) {
+  rdkafka_hs_poll_queue_created(rk, queue);
   pthread_mutex_lock(&lock);
   if (enabled && rk == client && !message_queue) message_queue = queue;
   pthread_mutex_unlock(&lock);
 }
 void rdkafka_hs_callbacks_queue_destroying(rd_kafka_queue_t *queue) {
+  rdkafka_hs_poll_releasing(NULL, queue);
   pthread_mutex_lock(&lock);
   if (enabled && queue == message_queue) {
     counters[8]++;
@@ -152,6 +156,7 @@ void rdkafka_hs_callbacks_queue_destroying(rd_kafka_queue_t *queue) {
 }
 void rd_kafka_destroy_flags(rd_kafka_t *rk, int flags) {
   REAL(rd_kafka_destroy_flags);
+  rdkafka_hs_poll_releasing(rk, NULL);
   pthread_mutex_lock(&lock);
   int tracking = enabled && rk == client;
   if (tracking) {

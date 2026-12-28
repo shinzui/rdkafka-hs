@@ -32,6 +32,84 @@ static int application_call(void *caller) {
 }
 #define APPLICATION_CALL application_call(__builtin_extract_return_addr(__builtin_return_address(0)))
 
+/* Each teardown probe runs in a fresh process with one target consumer.
+ * Bound Haskell workers mark their OS threads, excluding the callback loop.
+ * The counters mirror PollStat in Kafka.MessageTestSupport. */
+enum poll_stat {
+  FATAL, CLIENT_READ, QUEUE_READ, BATCH_READ, EXITS, ACTIVE, OUTSTANDING,
+  QUEUE_RELEASE, CLIENT_RELEASE, OVERLAP, BAD_WAIT, LAST_WAIT, POLL_STATS
+};
+static int polls[POLL_STATS], capture_poll, gate, trap_release;
+static rd_kafka_t *poll_client;
+static rd_kafka_queue_t *poll_queue;
+static _Thread_local int worker;
+
+void rdkafka_hs_test_poll_begin(int trap) {
+  pthread_mutex_lock(&lock);
+  capture_poll = 1;
+  trap_release = trap;
+  pthread_mutex_unlock(&lock);
+}
+
+void rdkafka_hs_test_poll_worker(int value) { worker = value; }
+
+void rdkafka_hs_test_poll_open(int value) {
+  pthread_mutex_lock(&lock);
+  gate = value;
+  pthread_cond_broadcast(&resume);
+  pthread_mutex_unlock(&lock);
+}
+
+int rdkafka_hs_test_poll_stat(int index) {
+  pthread_mutex_lock(&lock);
+  int result = polls[index];
+  pthread_mutex_unlock(&lock);
+  return result;
+}
+
+void rdkafka_hs_poll_queue_created(rd_kafka_t *client, rd_kafka_queue_t *queue) {
+  pthread_mutex_lock(&lock);
+  if (client == poll_client && !poll_queue) poll_queue = queue;
+  pthread_mutex_unlock(&lock);
+}
+
+void rdkafka_hs_poll_releasing(rd_kafka_t *client, rd_kafka_queue_t *queue) {
+  pthread_mutex_lock(&lock);
+  if ((client && client == poll_client) || (queue && queue == poll_queue)) {
+    if (polls[ACTIVE] || polls[OUTSTANDING] || (client && poll_queue)) polls[OVERLAP]++;
+    polls[client ? CLIENT_RELEASE : QUEUE_RELEASE]++;
+    /* The pre-fix control holds the destructor until the worker has returned. */
+    while (trap_release && gate < 3) pthread_cond_wait(&resume, &lock);
+    if (client) poll_client = NULL;
+    else poll_queue = NULL;
+  }
+  pthread_mutex_unlock(&lock);
+}
+
+static void poll_enter(enum poll_stat kind, int timeout) {
+  pthread_mutex_lock(&lock);
+  polls[kind]++;
+  if (polls[CLIENT_RELEASE] || polls[QUEUE_RELEASE]) {
+    fprintf(stderr, "native call %d after release\n", kind);
+    abort();
+  }
+  if (kind != FATAL) {
+    polls[ACTIVE]++;
+    polls[LAST_WAIT] = timeout;
+    if (timeout < 0 || timeout > 50) polls[BAD_WAIT]++;
+    while (worker > gate) pthread_cond_wait(&resume, &lock);
+  }
+  pthread_mutex_unlock(&lock);
+}
+
+static void poll_exit(int received) {
+  pthread_mutex_lock(&lock);
+  polls[EXITS]++;
+  polls[ACTIVE]--;
+  polls[OUTSTANDING] += received;
+  pthread_mutex_unlock(&lock);
+}
+
 /* Independent of message faults. The serial fixture borrows one consumer
  * from construction until just before close. Observe only one call at a time. */
 static rd_kafka_t *fatal_client;
@@ -47,6 +125,7 @@ void rdkafka_hs_test_fatal_capture(int armed) {
 void rdkafka_hs_fatal_client_created(rd_kafka_type_t type, rd_kafka_t *client) {
   if (type != RD_KAFKA_CONSUMER || !client) return;
   pthread_mutex_lock(&lock);
+  if (capture_poll) { poll_client = client; capture_poll = 0; }
   if (capture_consumer) {
     fatal_client = client;
     capture_consumer = 0;
@@ -72,6 +151,7 @@ void rdkafka_hs_test_fatal_counts(int *code, int *text, int *invalid) {
 rd_kafka_resp_err_t rd_kafka_fatal_error(rd_kafka_t *client, char *text, size_t size) {
   REAL(rd_kafka_fatal_error);
   if (APPLICATION_CALL) {
+    if (worker) poll_enter(FATAL, 0);
     pthread_mutex_lock(&lock);
     if (observing && client == fatal_client) {
       if (!text && !size) ++code_queries;
@@ -160,8 +240,16 @@ ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
   int current = mode;
   if (tracking) stats[0]++;
   pthread_mutex_unlock(&lock);
-  if (!tracking) return real(queue, timeout, output, capacity);
-  if (current == 4) { errno = ETIMEDOUT; return -1; }
+  int watch = worker && APPLICATION_CALL;
+  if (watch) poll_enter(BATCH_READ, timeout);
+  if (!tracking) {
+    ssize_t result = real(queue, timeout, output, capacity);
+    int saved = errno;
+    if (watch) poll_exit(result > 0 ? (int)result : 0);
+    errno = saved;
+    return result;
+  }
+  if (current == 4) { if (watch) poll_exit(0); errno = ETIMEDOUT; return -1; }
 
   /* Ownership faults require three actual records at one native boundary.
    * Collect from the real queue up to that bound; ordinary observation mode
@@ -179,21 +267,25 @@ ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
         __typeof__(&rd_kafka_message_destroy) destroy = (__typeof__(&rd_kafka_message_destroy))dlsym(RTLD_NEXT, "rd_kafka_message_destroy");
         if (!destroy) abort();
         for (ssize_t i = 0; i < received; ++i) destroy(output[i]);
+        if (watch) poll_exit(0);
         errno = saved; return next;
       }
       received += next;
     }
   } else received = real(queue, timeout, output, capacity);
+  int saved = errno;
+  if (watch) poll_exit((int)received);
   pthread_mutex_lock(&lock);
   for (ssize_t i = 0; i < received; ++i) acquired(output[i]);
   if (current == 2 && received > 0) boundary();
   pthread_mutex_unlock(&lock);
+  errno = saved;
   return received;
 }
 
 static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queue) {
   pthread_mutex_lock(&lock);
-  int selected = (queue ? mode >= 10 && mode <= 12 : mode >= 13 && mode <= 19) || (mode >= 21 && mode <= 25);
+  int selected = (queue ? mode >= 10 && mode <= 12 : mode >= 13 && mode <= 19) || (mode >= 21 && mode <= 26);
   if (enabled && app && selected && message && message->err != RD_KAFKA_RESP_ERR_NO_ERROR) {
     /* Error frames are outside the data-record counter, but are new native
      * allocations too. A reused dead address must not suppress their release. */
@@ -206,6 +298,7 @@ static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queu
      * Retain the real allocation and restore its fields before destruction. */
     if (mode == 21 || mode == 23) message->partition = RD_KAFKA_PARTITION_UA;
     if (mode == 21 || mode == 22) message->offset = RD_KAFKA_OFFSET_INVALID;
+    if (mode == 26) message->err = RD_KAFKA_RESP_ERR__TIMED_OUT;
     if (mode == 24 || mode == 25) {
       /* Only documented public message fields change; restore them before
        * native destruction, so the original allocation/ownership stays real. */
@@ -221,12 +314,24 @@ static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queu
 rd_kafka_message_t *rd_kafka_consumer_poll(rd_kafka_t *client, int timeout) {
   REAL(rd_kafka_consumer_poll);
   int app = APPLICATION_CALL;
-  return single(real(client, timeout), app, 0);
+  if (worker && app) poll_enter(CLIENT_READ, timeout);
+  rd_kafka_message_t *message = real(client, timeout);
+  int saved = errno;
+  if (worker && app) poll_exit(message != NULL);
+  single(message, app, 0);
+  errno = worker == -2 && app && !message ? EINTR : saved;
+  return message;
 }
 rd_kafka_message_t *rd_kafka_consume_queue(rd_kafka_queue_t *queue, int timeout) {
   REAL(rd_kafka_consume_queue);
   int app = APPLICATION_CALL;
-  return single(real(queue, timeout), app, 1);
+  if (worker && app) poll_enter(QUEUE_READ, timeout);
+  rd_kafka_message_t *message = real(queue, timeout);
+  int saved = errno;
+  if (worker && app) poll_exit(message != NULL);
+  single(message, app, 1);
+  errno = worker == -2 && app && !message ? EINTR : saved;
+  return message;
 }
 rd_kafka_resp_err_t rd_kafka_message_headers(const rd_kafka_message_t *message,
                                            rd_kafka_headers_t **headers) {
@@ -291,5 +396,13 @@ void rd_kafka_message_destroy(rd_kafka_message_t *message) {
     }
   }
   pthread_mutex_unlock(&lock);
-  if (!skip) real(message);
+  if (!skip) {
+    int watch = worker && APPLICATION_CALL;
+    real(message);
+    if (watch) {
+      pthread_mutex_lock(&lock);
+      polls[OUTSTANDING]--;
+      pthread_mutex_unlock(&lock);
+    }
+  }
 }

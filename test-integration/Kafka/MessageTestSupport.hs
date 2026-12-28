@@ -1,6 +1,6 @@
-module Kafka.MessageTestSupport (withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
+module Kafka.MessageTestSupport (PollStat (..), beginPollProbe, observePoll, openGate, pollStat, awaitStat, withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (runInBoundThread, threadDelay)
 import Control.Exception (bracket, bracket_, onException)
 import Foreign.C.String (CString, withCString)
 import Foreign.C.Types (CInt (..))
@@ -76,3 +76,27 @@ checkFatalProbe label expected action =
 
 injectFatal :: String -> IO ()
 injectFatal reason = withCString reason inject >>= assertEqual "fatal injection" 0
+
+-- Must match enum poll_stat in message_ownership.c.
+data PollStat = FatalCalls | ClientReads | QueueReads | BatchReads | Exits | Active | Outstanding | QueueRelease | ClientRelease | Overlap | BadWait | LastWait
+  deriving stock (Enum, Show, Bounded)
+
+foreign import ccall unsafe "rdkafka_hs_test_poll_begin" beginPollProbe :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_poll_worker" register :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_poll_open" openGate :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_poll_stat" pollCounter :: CInt -> IO CInt
+
+-- Positive slots wait for their gate, -1 observes only, -2 injects EINTR.
+observePoll :: CInt -> IO a -> IO a
+observePoll slot action = runInBoundThread $ bracket_ (register slot) (register 0) action
+
+pollStat :: PollStat -> IO Int
+pollStat key = fromIntegral <$> pollCounter (fromIntegral (fromEnum key))
+
+awaitStat :: PollStat -> Int -> IO ()
+awaitStat key target = do
+  let loop = pollStat key >>= \n -> if n >= target then pure () else threadDelay 1000 >> loop
+  timeout 3000000 loop >>= maybe (assertFailure ("did not reach " <> show (key, target))) pure

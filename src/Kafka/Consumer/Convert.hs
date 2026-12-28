@@ -12,7 +12,6 @@ module Kafka.Consumer.Convert
     topicPartitionFromMessage,
     topicPartitionFromMessageForCommit,
     toMap,
-    fromMessagePtr,
     fromMessagePtrAttributed,
     copyMessagePtr,
     copyMessagePtrAttributed,
@@ -174,11 +173,17 @@ toMap kvs = fromListWith (++) [(k, [v]) | (k, v) <- kvs]
 
 -- | Acquire and copy one message within the same ownership scope. Masking
 -- acquisition closes the window between native return and installing cleanup.
-fromMessagePtr :: IO RdKafkaMessageTPtr -> IO (Either KafkaError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString)))
-fromMessagePtr acquire = first cmeError <$> fromMessagePtrAttributed acquire
-
-fromMessagePtrAttributed :: IO RdKafkaMessageTPtr -> IO (Either ConsumerMessageError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString)))
-fromMessagePtrAttributed acquire = withPolledMessage acquire copyMessagePtrAttributed
+-- Only a null pointer with timeout errno means an empty wait. An actual
+-- error frame (even a timeout) carries a result and may have an origin.
+fromMessagePtrAttributed :: IO RdKafkaMessageTPtr -> IO (Maybe (Either ConsumerMessageError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString))))
+fromMessagePtrAttributed acquire = withPolledMessage acquire $ \pointer ->
+  withForeignPtr pointer $ \raw ->
+    if raw /= nullPtr
+      then Just <$> copyMessagePtrAttributed pointer
+      else
+        kafkaRespErr <$> getErrno >>= \case
+          KafkaResponseError RdKafkaRespErrTimedOut -> pure Nothing
+          err -> pure (Just (Left (ConsumerMessageError err Nothing Nothing Nothing)))
 
 withPolledMessage :: IO RdKafkaMessageTPtr -> (RdKafkaMessageTPtr -> IO a) -> IO a
 withPolledMessage acquire = bracket acquire releaseMessage

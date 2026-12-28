@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T05:39:24Z
       mode: "update"
       note: "Preserve native errors and timeout semantics, specify observed drain and cancellation tests, and verify released cohort identity and ordered returns."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T06:00:23Z
+      mode: "implement"
+      note: "Drain record polls before native release and verify shutdown, cancellation and timeout behavior."
 ---
 
 # Make consumer destruction safe during record polls
@@ -38,7 +43,7 @@ A service should be able to call `destroyConsumer` while its worker waits for Ka
 
 ## Progress
 
-- [ ] In both callback modes an idle 30-second `pollMessage` returns the state error before destruction returns, with native use finished before release and shutdown within one second.
+- [x] 2026-12-28 UTC — The pre-fix child control caught release during a held read in both modes. With the fix, all 110 tests selected by `/destroy/` passed, including the two 30-second plain polls. Both returned the state error before destroy returned, with no native overlap and shutdown within one second. Separate sync and async error probes preserved interruption and attributed timeout frames.
 - [ ] Both callback modes pass the concurrency, cancellation, late-poll and ordinary polling checks with the documented results.
 - [ ] The published release passes the broker suite and demonstrates poll completion before destroy returns in both verification runs.
 

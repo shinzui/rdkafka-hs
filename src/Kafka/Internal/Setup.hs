@@ -3,6 +3,9 @@ module Kafka.Internal.Setup
     TopicProps (..),
     Kafka (..),
     KafkaConf (..),
+    withRecordPoll,
+    pollsStopping,
+    drainRecordPolls,
     PendingMessages (..),
     emptyPendingMessages,
     pendingMessagePartition,
@@ -38,8 +41,9 @@ import Kafka.Internal.CallbackOwner (CallbackOwner, newCallbackOwner)
 import Kafka.Internal.RdKafka (CCharBufPointer, RdKafkaConfResT (..), RdKafkaConfTPtr, RdKafkaQueueTPtr, RdKafkaTPtr, RdKafkaTopicConfTPtr, nErrorBytes, newRdKafkaConfT, newRdKafkaTopicConfT, rdKafkaConfSet, rdKafkaTopicConfSet)
 import Kafka.Types (Headers, KafkaError (..), Millis, PartitionId, TopicName)
 
-import Control.Concurrent.MVar (MVar, newMVar)
-import Control.Exception (throw, throwIO)
+import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, readMVar, tryPutMVar)
+import Control.Exception (finally, mask, throw, throwIO)
+import Control.Monad (void, when)
 import Data.ByteString (ByteString)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Int (Int64)
@@ -98,8 +102,35 @@ data KafkaConf = KafkaConf
     -- | Persistent callback bridges, transferred to the native client finalizer.
     kcfgCallbackOwner :: CallbackOwner,
     -- | Copied records/errors returned while serving callbacks. No native owners.
-    kcfgPendingMessages :: IORef PendingMessages
+    kcfgPendingMessages :: IORef PendingMessages,
+    kcfgPollState :: IORef PollState,
+    kcfgDrained :: MVar ()
   }
+
+-- No native pointers or lifecycle lock here. A cancelled destroyer can leave
+-- admission closed and another destroyer can still observe the final exit.
+data PollState = PollState {stopping :: !Bool, activePolls :: !Int}
+
+withRecordPoll :: KafkaConf -> a -> IO a -> IO a
+withRecordPoll conf refused action = mask $ \restore -> do
+  admitted <- atomicModifyIORef' ref $ \s ->
+    if stopping s then (s, False) else (s {activePolls = activePolls s + 1}, True)
+  if admitted then restore action `finally` leave else pure refused
+  where
+    ref = kcfgPollState conf
+    leave = do
+      drained <- atomicModifyIORef' ref $ \s ->
+        let remaining = activePolls s - 1
+         in (s {activePolls = remaining}, stopping s && remaining == 0)
+      when drained (void (tryPutMVar (kcfgDrained conf) ()))
+
+pollsStopping :: KafkaConf -> IO Bool
+pollsStopping conf = stopping <$> readIORef (kcfgPollState conf)
+
+drainRecordPolls :: KafkaConf -> IO ()
+drainRecordPolls conf = do
+  active <- atomicModifyIORef' (kcfgPollState conf) $ \s -> (s {stopping = True}, activePolls s)
+  when (active > 0) (readMVar (kcfgDrained conf))
 
 -- Kept independent of Consumer.Types, which uses KafkaConf for its client.
 data PendingTimestamp = PendingNoTimestamp | PendingCreateTime Millis | PendingLogAppendTime Millis
@@ -159,13 +190,11 @@ getRdKafka k = let (Kafka k') = getKafka k in k'
 {-# INLINE getRdKafka #-}
 
 getRdKafkaConf :: (HasKafkaConf k) => k -> RdKafkaConfTPtr
-getRdKafkaConf k = let (KafkaConf k' _ _ _ _ _) = getKafkaConf k in k'
+getRdKafkaConf = kcfgKafkaConfPtr . getKafkaConf
 {-# INLINE getRdKafkaConf #-}
 
 getRdMsgQueue :: (HasKafkaConf k) => k -> IO (Maybe RdKafkaQueueTPtr)
-getRdMsgQueue k =
-  let (KafkaConf _ rq _ _ _ _) = getKafkaConf k
-   in readIORef rq
+getRdMsgQueue = readIORef . kcfgMessagesQueue . getKafkaConf
 
 getRdTopicConf :: (HasTopicConf t) => t -> RdKafkaTopicConfTPtr
 getRdTopicConf t = let (TopicConf t') = getTopicConf t in t'
@@ -175,7 +204,7 @@ newTopicConf :: IO TopicConf
 newTopicConf = TopicConf <$> newRdKafkaTopicConfT
 
 newKafkaConf :: IO KafkaConf
-newKafkaConf = KafkaConf <$> newRdKafkaConfT <*> newIORef Nothing <*> newMVar CallbackPollEnabled <*> newMVar ClientOpen <*> newCallbackOwner <*> newIORef emptyPendingMessages
+newKafkaConf = KafkaConf <$> newRdKafkaConfT <*> newIORef Nothing <*> newMVar CallbackPollEnabled <*> newMVar ClientOpen <*> newCallbackOwner <*> newIORef emptyPendingMessages <*> newIORef (PollState False 0) <*> newEmptyMVar
 
 kafkaConf :: KafkaProps -> IO KafkaConf
 kafkaConf overrides = do
@@ -200,7 +229,7 @@ checkConfSetValue err charPtr = case err of
     throw $ KafkaUnknownConfigurationKey (Text.pack str)
 
 setKafkaConfValue :: KafkaConf -> Text -> Text -> IO ()
-setKafkaConfValue (KafkaConf confPtr _ _ _ _ _) key value = do
+setKafkaConfValue KafkaConf {kcfgKafkaConfPtr = confPtr} key value = do
   validateConfigStrings key value
   allocaBytes nErrorBytes $ \charPtr -> do
     err <- rdKafkaConfSet confPtr (Text.unpack key) (Text.unpack value) charPtr (fromIntegral nErrorBytes)

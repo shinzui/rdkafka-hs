@@ -28,7 +28,7 @@ import Data.Text qualified as Text
 -- | Sets a callback that is called when rebalance is needed.
 rebalanceCallback :: (KafkaConsumer -> RebalanceEvent -> IO ()) -> Callback
 rebalanceCallback callback =
-  Callback $ \kc@(KafkaConf con _ _ _ _ _) -> rdKafkaConfSetRebalanceCb (kcfgCallbackOwner kc) con (realCb kc)
+  Callback $ \kc@KafkaConf {kcfgKafkaConfPtr = con} -> rdKafkaConfSetRebalanceCb (kcfgCallbackOwner kc) con (realCb kc)
   where
     realCb kc k err pl = do
       k' <- newForeignPtr_ k
@@ -45,7 +45,7 @@ rebalanceCallback callback =
 -- an error.
 offsetCommitCallback :: (KafkaConsumer -> KafkaError -> [TopicPartition] -> IO ()) -> Callback
 offsetCommitCallback callback =
-  Callback $ \kc@(KafkaConf conf _ _ _ _ _) -> rdKafkaConfSetOffsetCommitCb (kcfgCallbackOwner kc) conf (realCb kc)
+  Callback $ \kc@KafkaConf {kcfgKafkaConfPtr = conf} -> rdKafkaConfSetOffsetCommitCb (kcfgCallbackOwner kc) conf (realCb kc)
   where
     realCb kc k err pl = do
       k' <- newForeignPtr_ k
