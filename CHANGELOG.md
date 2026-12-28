@@ -7,6 +7,8 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ## [Unreleased]
 
+## [1.1.0.1] - 2026-12-27
+
 ### Changed
 
 - Consumer polls check for fatal errors without allocating an 8 KiB text

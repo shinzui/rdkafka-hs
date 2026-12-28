@@ -27,7 +27,7 @@ To depend on a release tag instead, add this fallback to `cabal.project`:
 source-repository-package
   type: git
   location: https://github.com/shinzui/rdkafka-hs.git
-  tag: v1.1.0.0
+  tag: v1.1.0.1
 ```
 
 The modules are `Kafka.Consumer`, `Kafka.Producer`, `Kafka.Metadata`,
