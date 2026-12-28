@@ -505,7 +505,7 @@ runFamily family = do
         key = if maybe False (isPrefixOf "callback safety probe") (safety m) then "RDKAFKA_TEST_CALLBACK_SAFETY_PROBE" else "RDKAFKA_TEST_PRODUCER_SAFETY_PROBE"
         extra = [(key, name m) | safety m /= Nothing]
         process args = (proc binary args) {cwd = Just package, env = Just (extra <> environment)}
-    (code, out, err) <- bounded (readCreateProcessWithExitCode (process options) "")
+    (code, out, err) <- bounded m (readCreateProcessWithExitCode (process options) "")
     writeFile testLog (out <> err)
     let intended = maybe False (`namedFailure` out) (expected m)
         invalidAccess = case (code, safety m) of (ExitFailure n, Just marker) -> n < 0 && marker `isInfixOf` err; _ -> False
@@ -521,7 +521,7 @@ runFamily family = do
             Nothing -> die ("Missing replay token: " <> testLog)
             Just i -> pure (takeWhile (/= '"') (drop (i + length marker) out))
           let replayOptions = [if "--quickcheck-replay=" `isPrefixOf` arg then "--quickcheck-replay=" <> value else arg | arg <- options]
-          (again, replayOut, replayErr) <- bounded (readCreateProcessWithExitCode (process replayOptions) "")
+          (again, replayOut, replayErr) <- bounded m (readCreateProcessWithExitCode (process replayOptions) "")
           writeFile (output </> name m <> ".replay.log") (replayOut <> replayErr)
           unless (again == ExitFailure 1 && maybe False (`namedFailure` replayOut) (expected m) && "Falsified" `isInfixOf` replayOut) (die "Counterexample did not replay")
           pure (Just value)
@@ -568,8 +568,14 @@ exitNumber :: ExitCode -> Int
 exitNumber ExitSuccess = 0
 exitNumber (ExitFailure n) = n
 
-bounded :: IO a -> IO a
-bounded action = timeout 120000000 action >>= maybe (die "Mutation process exceeded 120 seconds") pure
+bounded :: Mutation -> IO a -> IO a
+bounded m action = timeout (seconds * 1000000) action >>= maybe (die ("Mutation process exceeded " <> show seconds <> " seconds")) pure
+  where
+    -- The buffer control runs the whole public contract group serially.
+    -- Individual tests retain their own Tasty timeouts.
+    seconds
+      | expected m == Nothing && patternText m == "/public-contract/" = 300
+      | otherwise = 120
 
 command :: FilePath -> FilePath -> [String] -> IO String
 command directory executable arguments = do
