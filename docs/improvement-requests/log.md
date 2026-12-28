@@ -1,5 +1,11 @@
 # Bundle Update Log
 
+## 2026-12-28
+
+* **Completion**: IR-6 shipped in 1.1.0.1. Both controlled workloads passed their allocation limits. All 40 trials were verified and both comparisons were recomputed.
+
+* **Addition**: IR-7 tracks the single-record throughput and CPU regressions measured on 1.1.0.1 after the poll allocation fix.
+
 ## 2026-12-27
 
 * **Update**: Record the tested Git candidate and local allocation results for IR-6. Release verification and controlled comparisons remain open.

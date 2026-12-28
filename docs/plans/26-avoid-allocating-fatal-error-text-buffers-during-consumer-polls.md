@@ -45,7 +45,7 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 - [x] 2026-12-27 — All three polls request only the code. Both callback modes passed real fencing and injected priority tests, including on the extracted package.
 - [x] 2026-12-27 — The pinned candidate used 4,095.06 bytes per idle poll against 3,885.31 on the baseline. The unrounded difference passed the 1,024-byte limit.
-- [ ] A published release allocates under 7,168 bytes per 1,024-byte record and has a repeated comparison on a controlled machine.
+- [x] 2026-12-28 UTC — Hackage 1.1.0.1 allocated 6,326.09 bytes per 1,024-byte record locally. Both ten-pair cell comparisons are complete. Allocation passed on both workloads.
 
 The original two fencing cases passed before the edit. With the new tests and
 the original query, a separate build in `dist-plan26-control` failed both
@@ -156,6 +156,40 @@ tests on disposable Apache Kafka 4.4.0 fixtures. The combined evidence
 in `dist-compatibility/plan26-final/combined.json` verifies 178 contract
 rows. The three outstanding supplemental rows listed above retain their
 previous fingerprints.
+
+### Release measurements and closure
+
+The Hackage index at 2026-12-28T02:50:46Z contains 1.1.0.1.
+Commit `402acf00a8156acdbd98e500cd733af84f14a776` in
+`mori://shinzui/rdkafka-hs-kenshou` pins the published archive and
+requires the same idle budget on both builds. The check accepted ±1,024
+bytes and rejected ±1,024.1. All 59 benchmark checks ran successfully,
+including one repeat of the deliberate slowdown after an inconclusive
+first attempt. The focused idle result was +143.43343207888438 bytes
+per poll. The 1,000,000-record drain measured 6326.094824000001 bytes
+per record after warm-up.
+
+Both Linux payloads matched the clean verification revision, source
+hashes, descriptors and client versions. All 40 trials passed their record
+checks. Local replay reproduced both policy verdicts and every metric
+from the sealed trials. The cell reported no lease or quarantine afterwards.
+The controlled drain allocated 5,209 bytes per record against 4,818.
+Throughput and processor time still regressed, at 157,610 versus 179,595
+records/s and 10.21 versus 8.68 µs per record. The fixed-rate workload
+passed every metric, including p99 of 7.84 ms for both clients. The original
+allocation target is met. No new cause is inferred for the residual gap.
+
+[IR-6](../improvement-requests/6-poll-for-records-without-allocating-a-buffer-for-a-fatal-error-s-text.md#controlled-release-comparison)
+records the run directories, identities, figures and intervals. The
+verification checkout archives the report and evidence in commit
+`3809fbd773572140707e5183128a807b5053ada4`. The full readiness verdict
+for 1.1.0.0 remains historical. [IR-7](../improvement-requests/7-reduce-the-processor-cost-of-single-record-consumer-polls.md)
+tracks the CPU and throughput work separately. ADR-6 covers the durable
+polling decision.
+
+[FRIC-1](../friction-log/1-existing-request-origins-are-missing-from-the-local-plan-registry.md)
+was accepted after direct verification of the four source plans behind
+five unresolved request origins. Keep their canonical references.
 
 ### Broker topic policy
 

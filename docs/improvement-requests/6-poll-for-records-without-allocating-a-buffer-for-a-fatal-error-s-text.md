@@ -5,9 +5,11 @@ description: Have the consumer's polls ask librdkafka for a raised fatal error w
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T11:42:53Z"
-timestamp: 2026-12-27T23:58:00Z
+timestamp: 2026-12-28T05:24:12Z
 requestId: IR-6
-status: in-progress
+status: completed
+completedAt: "2026-12-28T05:24:12Z"
+resolution: Released in v1.1.0.1 at 613a0abd1e927ada43c2991697b65991c49c9832. The published client passed the allocation targets and both controlled comparisons were completed. IR-7 tracks the remaining throughput and CPU regressions.
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/6-benchmark-rdkafka-hs-against-hw-kafka-client-and-set-regression-policies
 targetPlan: docs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md
 acceptanceCriteria:
@@ -231,5 +233,80 @@ bytes per 1,024-byte record over one million measured records after 20,000
 warm-up records. All 1,020,000 records were stored and read without errors.
 The result is in `runs/drain-throughput.aLbyts/01a2b9ef-992d-7381-bf40-bcb8154bef35`.
 
-AC-1 and AC-2 passed on the candidate. AC-3 remains open for a verified
-published tag, a release drain and controlled comparisons of that release.
+AC-1 and AC-2 passed on the candidate.
+
+## Published release
+
+The annotated [v1.1.0.1 tag](https://github.com/shinzui/rdkafka-hs/releases/tag/v1.1.0.1)
+was fetched after publication and resolved to the tested commit
+`613a0abd1e927ada43c2991697b65991c49c9832`.
+The [Hackage package](https://hackage.haskell.org/package/rdkafka-hs-1.1.0.1)
+matched the validated archive byte for byte, SHA-256
+`61ae0a4145e49ff5551258c0c71271c0694514061537352b35bb42411bf487a4`.
+
+The following paths are relative to `mori://shinzui/rdkafka-hs-kenshou`
+(run artifact URIs pending). Verification commit
+`402acf00a8156acdbd98e500cd733af84f14a776` pins the Hackage snapshot
+at 2026-12-28T02:50:46Z. The release descriptor SHA-256 is
+`42883c60e1cd8952c7a202925ea343250cc9bdb8118bcc80e458e32cb8aaf195`
+and the local Cabal plan hash is
+`sha256:e0ab4a20dae4a72367772a66d5bcbbf400b71d1fc3e5377c4539b838c550846a`.
+The baseline descriptor and local plan are unchanged from the candidate
+comparison. Both used the same runtime, librdkafka 2.15.0 and Redpanda
+v26.2.1 on Apple Silicon.
+
+| Client and workload | Measured units | Allocated bytes per unit | Run directory |
+|---|---:|---:|---|
+| hw-kafka-client 5.3.0 idle | 1,805 polls | 3851.4038781163435 | `runs/poll-idle-cost.bj6GHD/01a2baa6-6bc9-73d2-90b6-18d4e92c7713` |
+| rdkafka-hs 1.1.0.1 idle | 1,844 polls | 3994.837310195228 | `runs/poll-idle-cost.hIwW2N/01a2baa6-e862-750b-b46b-b0cb44251f39` |
+| rdkafka-hs 1.1.0.1 drain | 1,000,000 records | 6326.094824000001 | `runs/drain-throughput.06JPAI/01a2baa7-6481-7022-9401-93c1a86ddb73` |
+
+The idle difference was +143.43343207888438 bytes per poll, within
+1,024 bytes. The single-record drain passed the 7,168-byte limit for
+1,024-byte values. It excluded 20,000 warm-up records and accounted for
+all 1,020,000 stored records with zero strangers or poll errors.
+
+## Controlled release comparison
+
+Both Linux executables carry the same clean verification commit above.
+Their Nix plan hashes are
+`sha256:b10c3e47c03c2073d65d2abe9f36089fd3c070d5cd84acd886fd79bfae06ab70`
+for the baseline and
+`sha256:17d58b5c70d341b20630617c6e3b139eaaaa7b3ee19e6baa3716370863486d12`
+for the release. Their descriptor hashes, client versions and source
+hashes match the local builds.
+
+The 2026-12-28 UTC comparison on cell alpha used ten interleaved pairs
+per workload, alternating the starting client. Only the cohort changed.
+All 40 trials had benchmark grade, matched their sealed manifests and
+used librdkafka 2.15.0 with Redpanda v26.2.1. Recomputing the comparisons
+from the fetched trials reproduced every metric and verdict.
+
+Each drain read 100,000 warm-up and 5,000,000 measured 1 KiB records
+with single-record polling and zero fetch queue backoff. Each fixed-rate
+trial sent 2,000 records/s for 8 seconds of warm-up and 60 measured seconds.
+Values are means across the ten trials of each arm. The 95% intervals
+are for the adverse ratio, baseline divided by release for throughput
+and release divided by baseline for the other metrics.
+
+| Workload | Metric | Baseline | 1.1.0.1 | Adverse ratio (95% interval) | Verdict |
+|---|---|---:|---:|---:|---|
+| Drain | Bytes/record | 4818.06201488 | 5209.16538944 | 1.08117 (1.08102–1.08133) | pass |
+| Drain | CPU ns/record | 8675.2 | 10209.2 | 1.17666 (1.13639–1.21836) | regression |
+| Drain | Records/s | 179595.00085 | 157610.27262 | 1.13963 (1.11024–1.16980) | regression |
+| End to end | Bytes/record | 20009.60819 | 20678.88359 | 1.03345 (1.03232–1.03458) | pass |
+| End to end | CPU ns/record | 107708.33333 | 105608.33333 | 0.98004 (0.93261–1.02989) | pass |
+| End to end | p99 ns | 7836875.8 | 7838104.6 | 1.00014 (0.99395–1.00638) | pass |
+
+The local comparison directories are
+`cell-pairs/drain-single.hw-baseline-vs-released.20261228T031815Z` and
+`cell-pairs/end-to-end.hw-baseline-vs-released.20261228T042621Z`.
+The raw files are archived in `docs/reports/2026-12-28-benchmarks/comparison/`.
+The report `docs/reports/2026-12-28-rdkafka-hs-1.1.0.1-benchmarks.md`
+and its evidence appendix identify the trials in
+`mori://shinzui/rdkafka-hs-kenshou` (report URIs pending).
+
+AC-3 passed. Allocation now meets policy on both workloads. The drain
+still reads 12.2% fewer records per second and uses 17.7% more CPU time
+per record. [IR-7](7-reduce-the-processor-cost-of-single-record-consumer-polls.md)
+tracks that work separately.

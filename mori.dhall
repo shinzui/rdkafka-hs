@@ -102,5 +102,26 @@ in  Schema.Project::{
         , description = Some
             "Defects of rdkafka-hs, each with one reproduction and a stable BUG-N handle"
         }
+      , Schema.OkfBundle::{
+        , name = "friction-log"
+        , path = "docs/friction-log"
+        , profileBinding = Some
+            ( Schema.ProfileBinding.Published
+                Schema.PinnedImport::{
+                , publisher = "shinzui/okf-profiles"
+                , publisherRef = Some Schema.MoriRef::{
+                  , namespace = "shinzui"
+                  , name = "okf-profiles"
+                  }
+                , export = Some "coordination.frictionLog"
+                , version = Some "v0.23.0"
+                , pin = Some
+                    "sha256:a3343fd47e2cc51907ae81ccaec2f3957e048e37545df7ecb0bcac8604d4cab0"
+                }
+            )
+        , okfVersion = "0.2"
+        , description = Some
+            "Friction encountered while implementing plans and its triage history"
+        }
       ]
     }
