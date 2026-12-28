@@ -92,10 +92,10 @@ run-owned Apache Kafka 4.4.0 with Java 21.0.11. The first broker run reported
 `UNKNOWN_TOPIC_OR_PART` before the cooperative sync split. The complete
 fresh-fixture rerun passed without code changes. Checking the combined
 evidence with `python3 scripts/check-coverage.py --evidence dist-compatibility/plan26/combined.json`
-leaves only four stale rows. Keep the previous fingerprints for `ENV-linux`,
-`ENV-newer`, `ENV-topic-configuration-policy` and `ENV-producer-native-headers`
-until their respective platforms, broker policies and native heap diagnostics
-are qualified again.
+initially left four stale rows. After the broker policy check below, three
+still require new evidence. Keep the previous fingerprints for `ENV-linux`,
+`ENV-newer` and `ENV-producer-native-headers` until the Linux build, newer
+toolchain and native heap diagnostics are qualified again.
 
 The unreleased 1.1.0.0 source archive had SHA-256
 `abdee6244ae79c37aba9f76b3c827a506780674a002a45a032766cf0e1c59e59`.
@@ -125,6 +125,18 @@ Resume at Milestone 3 after separate release, upload and paid-cell approval.
 The published payload for `released` still identifies the original Hackage
 1.1.0.0. Rebuild and verify the actual release before making comparisons.
 No friction entries required triage.
+
+### Broker topic policy
+
+On 2026-12-27 the same integration executable from the measured Git candidate
+passed `rdkafka-hs-integration.topic-configuration.unsupported configuration follows the declared broker policy`
+twice. With `RDKAFKA_TEST_UNKNOWN_TOPIC_CONFIG_POLICY=ignore`, the private
+Redpanda v26.2.1 broker applied the valid configuration and ignored the
+unsupported one. With `RDKAFKA_TEST_UNKNOWN_TOPIC_CONFIG_POLICY=reject`, a
+disposable Apache Kafka 4.4.0 broker returned `InvalidConfig` and created no
+topic. Both runs checked the two native configuration calls and balanced
+cleanup. The local log is `dist-compatibility/plan26/topic-policy.log`
+with SHA-256 `29dbd8ef8d9509c5bf27797ae5e68b70e637a3b6e3a2a9bdeb531291c348ea00`.
 
 ## Context and Orientation
 

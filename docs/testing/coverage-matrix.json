@@ -11140,10 +11140,11 @@
       ],
       "status": "tested",
       "previous_owner": 15,
-      "fingerprint": "f8c90d1ecf86b6a03a3d9e9f943ed473e9bec482e7e2f1a7aa4199bd9af34f51",
+      "fingerprint": "ac551f61a3ef985edbba8e690a5598a356a9109ee35b05e00ea2c3e546816aac",
       "evidence": [
         "docs/testing/coverage-evidence.json",
-        "docs/testing/compatibility-matrix.json"
+        "docs/testing/compatibility-matrix.json",
+        "docs/plans/26-avoid-allocating-fatal-error-text-buffers-during-consumer-polls.md#broker-topic-policy"
       ]
     },
     {
