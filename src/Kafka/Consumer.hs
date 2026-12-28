@@ -109,12 +109,13 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Foreign hiding (void)
-import GHC.Clock (getMonotonicTimeNSec)
 import Kafka.Consumer.Callbacks (forwardPartitionsToMessageQueue)
-import Kafka.Consumer.Convert (copyMessagePtr, copyMessagePtrAttributed, fromMessagePtrAttributed, fromNativeTopicPartitionList'', nativeTopicPartitionErrors, offsetCommitToBool, offsetToInt64, toMap, toNativeTopicPartitionList, toNativeTopicPartitionList', topicPartitionFromMessageForCommit, withPolledMessage)
+import Kafka.Consumer.Convert (copyMessagePtrAttributed, fromMessagePtrAttributed, fromNativeTopicPartitionList'', nativeTopicPartitionErrors, offsetCommitToBool, offsetToInt64, toMap, toNativeTopicPartitionList, toNativeTopicPartitionList', topicPartitionFromMessageForCommit, withPolledMessage)
 import Kafka.Consumer.Types (KafkaConsumer (..))
-import Kafka.Internal.RdKafka (RdKafkaQueueTPtr, RdKafkaRespErrT (..), RdKafkaTPtr, RdKafkaTopicPartitionListTPtr, RdKafkaTypeT (..), newRdKafkaT, newRdKafkaTopicPartitionListT, newRdKafkaTopicT, rdKafkaAssign, rdKafkaAssignment, rdKafkaAssignmentLost, rdKafkaCommit, rdKafkaCommitted, rdKafkaConsumeBatchQueue, rdKafkaConsumeQueue, rdKafkaConsumerClose, rdKafkaConsumerClosed, rdKafkaConsumerPoll, rdKafkaErrorCode, rdKafkaErrorDestroy, rdKafkaFatalError, rdKafkaFatalErrorCode, rdKafkaMessageDestroy, rdKafkaOffsetsStore, rdKafkaPausePartitions, rdKafkaPollSetConsumer, rdKafkaPosition, rdKafkaQueueDestroy, rdKafkaQueueGetConsumer, rdKafkaQueueIoEventEnable, rdKafkaQueueNew, rdKafkaResumePartitions, rdKafkaSeek, rdKafkaSeekPartitions, rdKafkaSetLogLevel, rdKafkaSubscribe, rdKafkaSubscription, rdKafkaTopicPartitionListAdd)
-import Kafka.Internal.Setup (Callback (..), CallbackPollStatus (..), ClientLifecycle (..), Kafka (..), KafkaConf (..), KafkaProps (..), PendingMessage (..), PendingMessages (..), PendingTimestamp (..), TopicProps (..), discardPendingMessages, drainRecordPolls, emptyPendingMessages, getKafkaConf, getRdKafka, getRdMsgQueue, kafkaConf, pendingMessagePartition, pollsStopping, resetPendingMessages, setAllKafkaConfValues, topicConf, withRecordPoll)
+import Kafka.Internal.ConsumerBatch (Batch (Ordinary), pollBatch, pollFatalError, shutdownError, waitForRecords)
+import Kafka.Internal.Membership qualified as Membership
+import Kafka.Internal.RdKafka (RdKafkaQueueTPtr, RdKafkaRespErrT (..), RdKafkaTPtr, RdKafkaTopicPartitionListTPtr, RdKafkaTypeT (..), newRdKafkaT, newRdKafkaTopicPartitionListT, newRdKafkaTopicT, rdKafkaAssign, rdKafkaAssignment, rdKafkaAssignmentLost, rdKafkaCommit, rdKafkaCommitted, rdKafkaConsumeQueue, rdKafkaConsumerClose, rdKafkaConsumerClosed, rdKafkaConsumerPoll, rdKafkaErrorCode, rdKafkaErrorDestroy, rdKafkaFatalError, rdKafkaOffsetsStore, rdKafkaPausePartitions, rdKafkaPollSetConsumer, rdKafkaPosition, rdKafkaQueueDestroy, rdKafkaQueueGetConsumer, rdKafkaQueueIoEventEnable, rdKafkaQueueNew, rdKafkaResumePartitions, rdKafkaSeek, rdKafkaSeekPartitions, rdKafkaSetLogLevel, rdKafkaSubscribe, rdKafkaSubscription, rdKafkaTopicPartitionListAdd)
+import Kafka.Internal.Setup (Callback (..), CallbackPollStatus (..), ClientLifecycle (..), Kafka (..), KafkaConf (..), KafkaProps (..), PendingMessage (..), PendingMessages (..), PendingTimestamp (..), TopicProps (..), discardPendingMessages, drainRecordPolls, emptyPendingMessages, getKafkaConf, getRdKafka, getRdMsgQueue, kafkaConf, pendingMessagePartition, resetPendingMessages, setAllKafkaConfValues, topicConf, withRecordPoll)
 import Kafka.Internal.Shared (kafkaErrorToMaybe, maybeToLeft, rdKafkaErrorToEither, setSaslCredentials', validateTopicPartitions)
 import System.Posix.Types (Fd (..))
 
@@ -171,6 +172,8 @@ newConsumer props (Subscription ts tp)
         -- explicit keys so globally supplied topic settings remain effective.
         _ <- topicConf (TopicProps tp)
         setAllKafkaConfValues kc (KafkaProps tp)
+        when (effectiveCallbackPollMode props == CallbackPollModeAsync && not (Set.null ts)) $
+          Membership.subscribeReader (kcfgReader kc)
         rdk <- newRdKafkaT (kcfgCallbackOwner kc) RdKafkaConsumer kc'
         case rdk of
           Left err ->
@@ -267,9 +270,6 @@ pollMessageAttributed c timeout =
     withRecordPoll (getKafkaConf c) (originless shutdownError) $
       pollRecord c timeout
 
-shutdownError :: KafkaError
-shutdownError = KafkaResponseError RdKafkaRespErrState
-
 originless :: KafkaError -> Either ConsumerMessageError a
 originless err = Left (ConsumerMessageError err Nothing Nothing Nothing)
 
@@ -286,46 +286,14 @@ pollRecord c timeout = withForeignPtr (getRdKafka c) $ \_ ->
           queue <- getRdMsgQueue c
           let acquire = maybe (rdKafkaConsumerPoll (getRdKafka c)) rdKafkaConsumeQueue queue
           waitForRecords c timeout id (originless shutdownError) (originless (KafkaResponseError RdKafkaRespErrTimedOut)) $
-            fromMessagePtrAttributed . acquire
-
-data PollWait = FirstRead | Indefinite | Until !Integer
-
--- Start the budget inside the first lock acquisition. Subsequent lock waits
--- count against it. Only an empty slice retries, outside both lock and bracket.
-waitForRecords :: KafkaConsumer -> Timeout -> (IO (Either PollWait a) -> IO (Either PollWait a)) -> a -> a -> (Int -> IO (Maybe a)) -> IO a
-waitForRecords c (Timeout ms) withLock stopped empty readSlice = go FirstRead
-  where
-    stopping = pollsStopping (getKafkaConf c)
-    now = toInteger <$> getMonotonicTimeNSec
-    go budget =
-      withLock (step budget) >>= \case
-        Right result -> pure result
-        Left next -> do
-          stop <- stopping
-          if stop
-            then pure stopped
-            else case next of
-              FirstRead -> pure empty -- nonblocking attempt
-              Indefinite -> go next
-              Until end -> now >>= \t -> if t >= end then pure empty else go next
-    step budget = do
-      stop <- stopping
-      if stop
-        then pure (Right stopped)
-        else case budget of
-          FirstRead
-            | ms == 0 -> attempt FirstRead 0
-            | ms < 0 -> attempt Indefinite 50
-            | otherwise -> do
-                start <- now
-                attempt (Until (start + toInteger ms * 1000000)) (min 50 ms)
-          Indefinite -> attempt Indefinite 50
-          Until end -> do
-            remaining <- (end -) <$> now
-            if remaining <= 0
-              then pure (Right empty)
-              else attempt budget (fromInteger (min 50 ((remaining + 999999) `div` 1000000)))
-    attempt next wait = maybe (Left next) Right <$> readSlice wait
+            \ms -> do
+              let reader = kcfgReader (getKafkaConf c)
+              before <- readIORef reader
+              result <- fromMessagePtrAttributed (acquire ms)
+              case result of
+                Just (Right _) -> void (Membership.recordDelivery reader before)
+                _ -> pure ()
+              pure result
 
 -- | Poll up to 'BatchSize' records. An empty wait returns @[]@. The first
 -- nonempty native read returns immediately, so a partial batch can arrive
@@ -345,28 +313,7 @@ pollMessageBatch ::
   Timeout ->
   BatchSize ->
   m [Either KafkaError (ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString))]
-pollMessageBatch c timeout (BatchSize b) =
-  liftIO $ withRecordPoll (getKafkaConf c) [Left shutdownError] $ withForeignPtr (getRdKafka c) $ \_ ->
-    pollFatalError c >>= \case
-      Just err -> pure [Left err]
-      Nothing -> do
-        mbq <- getRdMsgQueue c
-        case mbq of
-          Nothing -> return [Left $ KafkaBadSpecification "Calling pollMessageBatch while CallbackPollMode is set to CallbackPollModeSync."]
-          Just q
-            | b < 0 || b > maxBound `div` sizeOf (nullPtr :: Ptr ()) ->
-                pure [Left (KafkaBadSpecification "Batch size must be nonnegative and fit a native pointer array.")]
-            | b == 0 -> pure []
-            | otherwise -> do
-                pollConsumerEvents c Nothing
-                waitForRecords c timeout (whileNoCallbackRunning c) [Left shutdownError] [] $ \ms ->
-                  bracket (rdKafkaConsumeBatchQueue q ms b) releaseBatch $ \case
-                    Left code -> pure (Just [Left (KafkaResponseError code)])
-                    Right [] -> pure Nothing
-                    Right messages -> Just <$> traverse copyMessagePtr messages
-  where
-    releaseBatch (Left _) = pure ()
-    releaseBatch (Right messages) = mapM_ (\message -> withForeignPtr message rdKafkaMessageDestroy) messages
+pollMessageBatch c = pollBatch Ordinary c (pollConsumerEvents c Nothing)
 
 -- | Whether the current assignment was lost involuntarily
 -- (@rd_kafka_assignment_lost@): the consumer was evicted from the group, for
@@ -549,6 +496,7 @@ assign :: (MonadIO m) => KafkaConsumer -> [TopicPartition] -> m (Maybe KafkaErro
 assign _ ps | Just failure <- validateTopicPartitions [(tpTopicName p, tpPartition p) | p <- ps] = pure (Just failure)
 assign c@(KafkaConsumer (Kafka k) conf) ps = liftIO $ withForeignPtr k $ \_ -> mask_ $ bracket (toNativeTopicPartitionList ps) finalizeForeignPtr $ \tps -> do
   let partitions = (tpTopicName &&& tpPartition) <$> ps
+  void (Membership.beginChange (kcfgReader conf) False)
   forwardPartitionsToMessageQueue c partitions
   err <- rdKafkaAssign k tps
   when (err == RdKafkaRespErrNoError) (resetPendingMessages conf)
@@ -718,9 +666,10 @@ pollConsumerEvents k timeout =
 --
 -- See 'newConsumer'
 closeConsumer :: (MonadIO m) => KafkaConsumer -> m (Maybe KafkaError)
-closeConsumer (KafkaConsumer (Kafka k) KafkaConf {kcfgMessagesQueue = qr, kcfgCallbackPollStatus = statusVar, kcfgLifecycle = lifecycle, kcfgPendingMessages = pending}) = liftIO $
+closeConsumer (KafkaConsumer (Kafka k) conf@KafkaConf {kcfgMessagesQueue = qr, kcfgCallbackPollStatus = statusVar, kcfgLifecycle = lifecycle, kcfgPendingMessages = pending}) = liftIO $
   modifyMVar lifecycle $ \case
     ClientOpen -> do
+      Membership.shutdown (kcfgReader conf)
       -- because closing the consumer will raise callbacks,
       -- prevent the async loop from doing it at the same time
       res <- modifyMVar statusVar $ \_ -> do
@@ -738,7 +687,8 @@ closeConsumer (KafkaConsumer (Kafka k) KafkaConf {kcfgMessagesQueue = qr, kcfgCa
 -- or offset commit. Concurrent destroyers wait for the same cleanup. Repeated
 -- destruction and 'closeConsumer' after destruction are safe.
 --
--- Safe during 'pollMessage', 'pollMessageAttributed' and 'pollMessageBatch'.
+-- Safe during 'pollMessage', 'pollMessageAttributed', 'pollMessageBatch'
+-- and @Kafka.Transaction.pollTransactionBatch@.
 -- Under the lifecycle lock, destruction atomically closes admission to these
 -- calls. Idle polls and later calls return 'RdKafkaRespErrState' in their
 -- respective error forms. Acquired records and errors finish normally.
@@ -761,6 +711,7 @@ destroyConsumer (KafkaConsumer (Kafka k) conf) = liftIO $
   modifyMVarMasked_ (kcfgLifecycle conf) $ \case
     ClientDestroyed -> pure ClientDestroyed
     _ -> do
+      Membership.shutdown (kcfgReader conf)
       drainRecordPolls conf
       -- Each step is safe to repeat, so a destroy interrupted before it
       -- published ClientDestroyed can be completed by the next call.
@@ -877,11 +828,6 @@ runConsumerLoop k =
         CallbackPollEnabled -> threadDelay 100000 >> go
         CallbackPollDisabled -> pure ()
 
-whileNoCallbackRunning :: KafkaConsumer -> IO a -> IO a
-whileNoCallbackRunning k f = do
-  let statusVar = kcfgCallbackPollStatus (getKafkaConf k)
-  withMVar statusVar $ \_ -> f
-
 withCallbackPollEnabled :: KafkaConsumer -> IO () -> IO CallbackPollStatus
 withCallbackPollEnabled k f = do
   let statusVar = kcfgCallbackPollStatus (getKafkaConf k)
@@ -960,19 +906,3 @@ nextPendingMessage consumer = atomicModifyIORef' (kcfgPendingMessages (getKafkaC
     unpackTimestamp PendingNoTimestamp = NoTimestamp
     unpackTimestamp (PendingCreateTime time) = CreateTime time
     unpackTimestamp (PendingLogAppendTime time) = LogAppendTime time
-
--- | The in-band error a poll must report because a fatal error has been raised
--- on this client, or 'Nothing' when the client is healthy.
---
--- Reports the generic 'RdKafkaRespErrFatal' rather than the underlying cause so
--- that both callback poll modes deliver an identical value: in
--- 'CallbackPollModeSync' librdkafka itself hands exactly this code to the
--- application as a consumer error, and callers should not have to discriminate
--- by poll mode when classifying an error as fatal. 'consumerFatalError' recovers
--- the cause when it is wanted.
-pollFatalError :: KafkaConsumer -> IO (Maybe KafkaError)
-pollFatalError c = do
-  cause <- rdKafkaFatalErrorCode (getRdKafka c)
-  pure $ case cause of
-    RdKafkaRespErrNoError -> Nothing
-    _ -> Just (KafkaResponseError RdKafkaRespErrFatal)

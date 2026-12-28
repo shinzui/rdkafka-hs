@@ -38,13 +38,14 @@ data Mutation = Mutation
     safety :: Maybe String
   }
 
-integration, unit, producer, callbacks, conversion, consumer, consumerConversion, topic, properties :: String
+integration, unit, producer, callbacks, conversion, consumer, consumerBatch, consumerConversion, topic, properties :: String
 integration = "rdkafka-hs-integration"
 unit = "rdkafka-hs-test"
 producer = "src/Kafka/Producer.hs"
 callbacks = "src/Kafka/Producer/Callbacks.hs"
 conversion = "src/Kafka/Producer/Convert.hs"
 consumer = "src/Kafka/Consumer.hs"
+consumerBatch = "src/Kafka/Internal/ConsumerBatch.hs"
 consumerConversion = "src/Kafka/Consumer/Convert.hs"
 topic = "src/Kafka/Topic.hs"
 properties = "src/Kafka/Producer/ProducerProperties.hs"
@@ -161,19 +162,23 @@ families "transaction" =
   control "unchanged-control" integration "transaction-errors"
     : [ t "init-error-retained" transaction (omit "initTransactions p" "\n-- | Begins") (immediate "init"),
         t "begin-error-retained" transaction (omit "beginTransaction p" "\n-- | Commits") (immediate "begin"),
-        t "abort-error-retained" transaction (omit "abortTransaction p" "\n-- | Commits the message") (immediate "abort"),
+        t "abort-error-retained" transaction (omit "abortTransaction p" "\n-- | Stage the next offset") (immediate "abort"),
         t "commit-error-retained" transaction (omit "commitTransaction p" "\n-- | Aborts") (immediate "commit"),
-        t "offset-error-retained" transaction (omit "commitOffsetMessageTransaction p" "\n-- -- | Commit offsets") (immediate "offset"),
+        t "offset-error-retained" transaction (omit "sendOffset p c origin" "\ngetKafkaError ::") (immediate "offset"),
         t "fatal-flag-inverted" transaction (replace "txErrorFatal = fatal" "txErrorFatal = not fatal") (flags "commit"),
         t "retry-flag-inverted" transaction (replace "txErrorRetriable = retriable" "txErrorRetriable = not retriable") (flags "commit"),
         t "abort-flag-inverted" transaction (replace "txErrorTxnReqAbort = reqAbort" "txErrorTxnReqAbort = not reqAbort") (flags "offset"),
-        t "group-metadata-retained" native (replace "rdKafkaConsumerGroupMetadataDestroy $" "(const (pure ())) $") (immediate "offset"),
+        t "group-metadata-retained" native (replace "otherwise = rdKafkaConsumerGroupMetadataDestroy ptr" "otherwise = pure ()") (immediate "offset"),
+        t "plain-live-membership" transaction liveMembership "plain send race",
+        t "wrapped-live-membership" transaction liveMembership "wrapped send race",
+        t "handoff-after-send-ignored" transaction (replace "if current after evidence then Nothing else stale" "Nothing") "successful native send still requires abort after handoff",
         t "wrong-source-offset" consumerConversion (replace "moff + 1" "moff") "async commit publishes output and source next offset atomically; abort publishes neither"
       ]
   where
     transaction = "src/Kafka/Transaction.hs"
     native = "src/Kafka/Internal/RdKafka.chs"
     t = mutation "transaction-errors"
+    liveMembership = replace "send (restoreGroupMetadata metadata)" "send (rdKafkaConsumerGroupMetadata (getRdKafka c))"
     omit start end = section start end (replace "rdKafkaErrorDestroy" "(const (pure ()))")
     immediate operation = operation <> " without transactional ID preserves native code and destroys error"
     flags operation = operation <> " copies native flag combination 7 before destruction"
@@ -194,7 +199,7 @@ families "public" =
 families "messages" =
   [ control "unchanged-control" integration "public-contract/&&/messages",
     m "topic-name-truncated" consumerConversion (replace "topic <- readTopic msg" "topic <- Text.drop 1 <$> readTopic msg") "async single polls copy complete records and release them before timeout",
-    m "batch-release-removed" consumer (replace "releaseBatch (Right messages) = mapM_ (\\message -> withForeignPtr message rdKafkaMessageDestroy) messages" "releaseBatch (Right _) = pure ()") "batch decoder exception releases unprocessed messages",
+    m "batch-release-removed" consumerBatch (replace "releaseBatch (Right messages) = mapM_ (\\message -> withForeignPtr message rdKafkaMessageDestroy) messages" "releaseBatch (Right _) = pure ()") "batch decoder exception releases unprocessed messages",
     m
       "single-acquisition-unmasked"
       consumerConversion
@@ -203,7 +208,7 @@ families "messages" =
       )
       "async single cancellation at native return releases its native message",
     m "header-error-suppressed" consumerConversion (replace "readHeaders rptr >>= \\case" "(either (const (Right mempty)) Right <$> readHeaders rptr) >>= \\case") "batch native header errors remain errors while later records are released",
-    m "native-batch-failure-suppressed" consumer (replace "Left code -> pure (Just [Left (KafkaResponseError code)])" "Left _ -> pure (Just [])") "signed native batch failure preserves its error and queued data"
+    m "native-batch-failure-suppressed" consumerBatch (replace "Left code -> pure (Just [Left (KafkaResponseError code)])" "Left _ -> pure (Just [])") "signed native batch failure preserves its error and queued data"
   ]
   where
     m = mutation "public-contract"
@@ -245,7 +250,7 @@ families "source-edges" =
     mutation
       "public-contract"
       "batch-record-order-reversed"
-      consumer
+      consumerBatch
       (replace "traverse copyMessagePtr messages" "traverse copyMessagePtr (reverse messages)")
       "batch capacity 2 preserves complete ordered records across partial batches",
     mutation
@@ -411,7 +416,7 @@ families "metadata-partitions" =
     d label change test = mutation "metadata-contract" label "src/Kafka/Metadata.hs" change test
 families "metadata-utf8" =
   [ control "unchanged-control" integration "metadata-contract",
-    mutation "metadata-contract" "group-query-ascii-encoded" "src/Kafka/Internal/RdKafka.chs" (replace "Just strGrp -> withCString strGrp listGroups" "Just strGrp -> withCAString strGrp listGroups") "async group identity lifecycle and supported native states",
+    mutation "metadata-contract" "group-query-ascii-encoded" "src/Kafka/Internal/RdKafka.chs" (replace "Just strGrp -> withCString strGrp listGroups" "Just strGrp -> withCAString strGrp listGroups" . replace "CString, withCString, peekCAString" "CString, withCString, withCAString, peekCAString") "async group identity lifecycle and supported native states",
     d "group-identity-ascii-decoded" (replace "cid <- peekCText $ group'RdKafkaGroupInfoT gi" "cid <- peekCAText $ group'RdKafkaGroupInfoT gi"),
     d "member-client-ascii-decoded" (replace "cid <- peekCText $ clientId'RdKafkaGroupMemberInfoT mi" "cid <- peekCAText $ clientId'RdKafkaGroupMemberInfoT mi")
   ]

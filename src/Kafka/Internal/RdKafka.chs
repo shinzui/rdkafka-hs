@@ -41,7 +41,7 @@ import Foreign.Storable (Storable(..))
 import Foreign.Ptr (Ptr, FunPtr, castFunPtr, castPtr, nullPtr)
 import Foreign.ForeignPtr (FinalizerPtr, addForeignPtrFinalizer, newForeignPtr_, withForeignPtr, ForeignPtr, newForeignPtr, touchForeignPtr)
 import Foreign.C.Error (Errno(..), getErrno, throwErrnoIfNull, throwErrnoIfMinus1_)
-import Foreign.C.String (CString, withCString, withCAString, peekCAString, peekCString)
+import Foreign.C.String (CString, withCString, peekCAString, peekCString)
 import Foreign.C.Types (CFile, CInt(..), CSize, CChar, CLong)
 import System.IO (Handle, hClose)
 import GHC.IO.Handle (hDuplicate)
@@ -1318,10 +1318,51 @@ rdKafkaMessageProduceVa kafkaPtr vts = withArrayLen vts $ \i arrPtr -> do
 {#fun rd_kafka_seek_partitions as rdKafkaSeekPartitions
     {`RdKafkaTPtr', `RdKafkaTopicPartitionListTPtr', `Int'} -> `RdKafkaErrorTPtr' #}
 
-rdKafkaSendOffsetsToTransaction :: RdKafkaTPtr -> RdKafkaTPtr -> RdKafkaTopicPartitionListTPtr -> Int -> IO RdKafkaErrorTPtr
-rdKafkaSendOffsetsToTransaction p c topicPartition timeOut =
-    bracket (rdKafkaConsumerGroupMetadata c) rdKafkaConsumerGroupMetadataDestroy $ \metaData ->
-        rdKafkaSendOffsetsToTransaction' p topicPartition metaData timeOut
+{#fun rd_kafka_consumer_group_metadata_group_id as metadataGroup
+    {`Ptr ()'} -> `CString' id #}
+
+{#fun rd_kafka_consumer_group_metadata_member_id as metadataMember
+    {`Ptr ()'} -> `CString' id #}
+
+{#fun rd_kafka_consumer_group_metadata_group_instance_id as metadataInstance
+    {`Ptr ()'} -> `CString' id #}
+
+{#fun rd_kafka_consumer_group_metadata_generation_id as metadataGeneration
+    {`Ptr ()'} -> `Int32' cIntConv #}
+
+{#fun rd_kafka_consumer_group_metadata_new_with_genid as newGroupMetadata
+    {`CString', cIntConv `Int32', `CString', `CString'} -> `Ptr ()' #}
+
+-- Keep the exact bytes, including non-ASCII group IDs, independently of
+-- native lifetime and locale. The native serialization reader rejects them.
+data GroupMetadata = GroupMetadata !ByteString !Int32 !ByteString !(Maybe ByteString)
+
+withGroupMetadata :: IO (Ptr ()) -> a -> (Ptr () -> IO a) -> IO a
+withGroupMetadata acquire missing use =
+    bracket acquire release $ \ptr -> if ptr == nullPtr then pure missing else use ptr
+  where
+    release ptr | ptr == nullPtr = pure ()
+                | otherwise = rdKafkaConsumerGroupMetadataDestroy ptr
+
+captureGroupMetadata :: RdKafkaTPtr -> IO (Maybe GroupMetadata)
+captureGroupMetadata client =
+    withGroupMetadata (rdKafkaConsumerGroupMetadata client) Nothing $ \ptr -> do
+        group <- metadataGroup ptr >>= copy
+        member <- metadataMember ptr >>= copy
+        instanceId <- metadataInstance ptr >>= copy
+        generation <- metadataGeneration ptr
+        pure $ case (group, member) of
+            (Just g, Just m) | generation > 0 && not (BS.null g || BS.null m) ->
+                Just (GroupMetadata g generation m instanceId)
+            _ -> Nothing
+  where
+    copy str | str == nullPtr = pure Nothing
+             | otherwise = Just <$> BS.packCString str
+
+restoreGroupMetadata :: GroupMetadata -> IO (Ptr ())
+restoreGroupMetadata (GroupMetadata group generation member instanceId) =
+    BS.useAsCString group $ \g -> BS.useAsCString member $ \m ->
+        maybe ($ nullPtr) BS.useAsCString instanceId (newGroupMetadata g generation m)
 
 {#fun rd_kafka_error_is_fatal as rdKafkaErrorIsFatal'
     {`RdKafkaErrorTPtr'} -> `CInt' #}

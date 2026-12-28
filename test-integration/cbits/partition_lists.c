@@ -30,7 +30,7 @@ static void observe(rd_kafka_topic_partition_list_t *list, int output) {
       if(list->cnt<1 || strlen(list->elems[0].topic)<2) abort();
       list->elems[0].topic[0]=(char)0xff; list->elems[0].topic[1]=0;
     }
-    if ((fault==4 && output==0) || (fault==5 && output==1)) {
+    if ((fault==9 && output==0 && !entered) || (fault==4 && output==0) || (fault==5 && output==1)) {
       entered=1;
       while(!released) pthread_cond_wait(&list_resume,&list_lock);
     }

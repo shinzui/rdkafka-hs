@@ -6,7 +6,9 @@ generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T06:45:00Z"
 bugId: BUG-1
-status: reported
+status: fixed
+fixedVersion: unreleased
+resolution: Async subscribers stage offsets with the read membership and reject stale work with an abort-required error. Both replay tests verified 2,000 distinct committed outputs and offset 500 on each of four partitions after abort and recovery.
 severity: data-loss
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/5-verify-recovery-from-broker-network-and-process-faults
 affects: mori://shinzui/rdkafka-hs

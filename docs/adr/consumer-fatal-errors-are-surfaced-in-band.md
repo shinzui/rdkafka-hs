@@ -1,8 +1,8 @@
 ---
 type: Architecture Decision Record
 title: Consumer fatal errors are surfaced in-band
-description: Once librdkafka raises a fatal error on a consumer, all three record polls return KafkaResponseError RdKafkaRespErrFatal on each admitted call in both callback poll modes, consumerFatalError returns the cause, and the background loop destroys what it polls.
-timestamp: 2026-12-28T06:05:27Z
+description: Once librdkafka raises a fatal error on a consumer, all record polls return KafkaResponseError RdKafkaRespErrFatal on each admitted call in both callback poll modes, consumerFatalError returns the cause, and the background loop destroys what it polls.
+timestamp: 2026-12-28T23:14:05Z
 generated:
   by: claude-code/claude-opus-5-5
   at: "2026-10-22T00:36:35Z"
@@ -33,14 +33,15 @@ admitted polls. Once destruction closes admission, all new record polls
 return the state error without querying the native client.
 
 Before serving pending records, validating a batch or reading a queue,
-`pollMessage`, `pollMessageAttributed` and `pollMessageBatch` query only the
+`pollMessage`, `pollMessageAttributed`, `pollMessageBatch` and
+`pollTransactionBatch` query only the
 fatal code. Passing a null pointer and zero size to `rd_kafka_fatal_error`
 avoids allocating and decoding an 8 KiB text buffer on every poll. The query
 leaves the stored cause and text available to `consumerFatalError`.
 
 Once a fatal error has been raised, a plain poll returns
 `Left (KafkaResponseError RdKafkaRespErrFatal)` (a singleton batch for
-`pollMessageBatch`, an error without origin for `pollMessageAttributed`) without polling, in both callback poll modes, while admission
+both batch APIs, an error without origin for `pollMessageAttributed`) without polling, in both callback poll modes, while admission
 remains open on a live client. The generic code is used in both modes because it is what librdkafka
 itself hands a sync-mode application. `consumerFatalError` returns the underlying
 cause and librdkafka's description, for example

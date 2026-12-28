@@ -2,6 +2,9 @@
 
 ## 2026-12-28
 
+* **Update**: Record the read membership and post-send check in ADR-28 and extend the shutdown and fatal poll rules in ADR-1 and ADR-6 to transactional batches.
+
+
 * **Update**: ADR-18 limits the optimized calling convention to bounded topic and timestamp accessors and keeps copying within the message lifetime.
 
 * **Update**: ADR-1 keeps the async callback delay outside the lock and requires a fresh enabled check before native access.

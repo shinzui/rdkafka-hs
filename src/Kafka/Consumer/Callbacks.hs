@@ -9,14 +9,15 @@ module Kafka.Consumer.Callbacks
 where
 
 import Control.Arrow ((&&&))
-import Control.Exception (bracket, mask_, throwIO)
-import Control.Monad (forM_, void)
+import Control.Exception (bracket, finally, mask_, throwIO)
+import Control.Monad (forM_, unless, void)
 import Foreign.ForeignPtr (finalizeForeignPtr, newForeignPtr_, withForeignPtr)
 import Foreign.Ptr (nullPtr)
 import Kafka.Callbacks as X
-import Kafka.Consumer.Convert (fromNativeTopicPartitionList', fromNativeTopicPartitionList'')
+import Kafka.Consumer.Convert (fromNativeTopicPartitionList', fromNativeTopicPartitionList'', nativeTopicPartitionErrors)
 import Kafka.Consumer.Types (KafkaConsumer (..), RebalanceEvent (..), TopicPartition (..))
 import Kafka.Internal.CallbackOwner (containCallbackException)
+import Kafka.Internal.Membership qualified as Membership
 import Kafka.Internal.RdKafka
 import Kafka.Internal.Setup (Callback (..), HasKafka (..), HasKafkaConf (..), Kafka (..), KafkaConf (..), forgetPendingPartitions, getRdMsgQueue, resetPendingMessages)
 import Kafka.Internal.Shared (rdKafkaErrorToEither)
@@ -66,14 +67,13 @@ offsetCommitCallback callback =
 forwardPartitionsToMessageQueue :: KafkaConsumer -> [(TopicName, PartitionId)] -> IO ()
 forwardPartitionsToMessageQueue k ps = do
   mbq <- getRdMsgQueue (getKafkaConf k)
-  forM_ mbq $ \mq -> forM_ ps $ \(t, p) -> redirectPartitionQueue (getKafka k) t p mq
+  forM_ mbq $ \mq -> forM_ ps $ \(t, p) -> void (redirectPartitionQueue (getKafka k) t p mq)
 
-redirectPartitionQueue :: Kafka -> TopicName -> PartitionId -> RdKafkaQueueTPtr -> IO ()
+redirectPartitionQueue :: Kafka -> TopicName -> PartitionId -> RdKafkaQueueTPtr -> IO Bool
 redirectPartitionQueue (Kafka k) (TopicName t) (PartitionId p) q = withForeignPtr k $ \_ -> do
-  mpq <- rdKafkaQueueGetPartition k (Text.unpack t) p
-  case mpq of
-    Nothing -> return ()
-    Just pq -> rdKafkaQueueForward pq q >> finalizeForeignPtr pq
+  bracket (rdKafkaQueueGetPartition k (Text.unpack t) p) (mapM_ finalizeForeignPtr) $ \case
+    Nothing -> pure False
+    Just pq -> rdKafkaQueueForward pq q >> pure True
 
 setRebalanceCallback ::
   (KafkaConsumer -> RebalanceEvent -> IO ()) ->
@@ -82,6 +82,8 @@ setRebalanceCallback ::
   RdKafkaTopicPartitionListTPtr ->
   IO ()
 setRebalanceCallback f k e pls = do
+  let reader = kcfgReader (getKafkaConf k)
+  ticket <- Membership.beginChange reader (e == KafkaResponseError RdKafkaRespErrAssignPartitions)
   ps <- fromNativeTopicPartitionList'' pls
   let assignment = (tpTopicName &&& tpPartition) <$> ps
   let (Kafka kptr) = getKafka k
@@ -95,18 +97,21 @@ setRebalanceCallback f k e pls = do
           then checkRebalanceError (rdKafkaIncrementalAssign kptr pls) >> forgetPendingPartitions (getKafkaConf k) (Set.fromList assignment)
           else checkRebalanceCode (rdKafkaAssign kptr pls) >> resetPendingMessages (getKafkaConf k)
 
-      mbq <- getRdMsgQueue $ getKafkaConf k
-      case mbq of
-        Nothing -> pure ()
-        Just _ -> do
-          {- Magnus Edenhill:
-              If you redirect after assign() it means some messages may be forwarded to the single consumer queue,
-              so either do it before assign() or do: assign(); pause(); redirect; resume()
-          -}
-          void $ rdKafkaPausePartitions kptr pls
-          forwardPartitionsToMessageQueue k assignment
-          void $ rdKafkaResumePartitions kptr pls
+      -- Empty cooperative additions still publish a new membership.
+      -- Withhold publication on a failed route, including per-partition errors.
+      mbq <- getRdMsgQueue k
+      forM_ mbq $ \queue -> unless (null assignment) $ do
+        let checked action = do
+              checkRebalanceCode (action kptr pls)
+              nativeTopicPartitionErrors pls >>= mapM_ (either throwIO pure . rdKafkaErrorToEither)
+            route (topic, partition) = do
+              routed <- redirectPartitionQueue (getKafka k) topic partition queue
+              unless routed (throwIO (KafkaResponseError RdKafkaRespErrState))
+        mask_ $
+          (checked rdKafkaPausePartitions >> mapM_ route assignment)
+            `finally` checked rdKafkaResumePartitions
 
+      forM_ ticket $ \number -> captureGroupMetadata kptr >>= Membership.publish reader number
       containCallbackException $ f k (RebalanceAssign assignment)
     KafkaResponseError RdKafkaRespErrRevokePartitions -> do
       containCallbackException $ f k (RebalanceBeforeRevoke assignment)

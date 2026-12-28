@@ -25,6 +25,18 @@ tests :: TestEnv -> TestTree
 tests testEnv =
   testGroup "transaction-errors" $
     [ Fence.tests testEnv,
+      testCase "subscribed offset cancellation during decoding releases all owners" $
+        withTopic testEnv "cancel-subscribed" 1 $ \topic ordinary -> do
+          produceTo ordinary topic 0 "record"
+          let props = C.brokersList (teBrokers testEnv) <> C.groupId (makeGroupId testEnv "cancel-subscribed") <> C.noAutoCommit
+          withTxFault 20 $ bracket (mkConsumerFor topic props) releaseConsumer $ \reader -> do
+            rs <- T.pollTransactionBatch reader (C.Timeout 10000) (C.BatchSize 1)
+            case rs of
+              [Right r] -> withLists 0 $ do
+                cancelDuringDecode (T.commitTransactionRecordOffset ordinary reader r (C.Timeout 1000))
+                checkLists 1
+                mapM txStat [6, 7, 16, 17, 18] >>= (@?= [1, 1, 1, 1, 0])
+              _ -> assertFailure "no wrapped record",
       testCase "transaction-error-leak-probe releases 300 immediate native errors" $
         withClients testEnv "leaks" $ \producer consumer -> withTxFault 0 $ do
           replicateM_ 100 $ forM_ ["init", "begin", "abort"] $ \operation ->
@@ -159,8 +171,13 @@ bounded action = timeout 10000000 action >>= maybe (assertFailure "transaction s
 
 cancelDecoder :: String -> P.KafkaProducer -> C.KafkaConsumer -> IO ()
 cancelDecoder operation producer consumer = do
+  cancelDuringDecode (runOperation operation producer consumer)
+  when (operation == "offset") metadataBalanced
+
+cancelDuringDecode :: IO a -> IO ()
+cancelDuringDecode action = do
   done <- newEmptyMVar
-  worker <- forkIOWithUnmask $ \unmask -> try @SomeException (unmask (runOperation operation producer consumer <* allowInterrupt)) >>= putMVar done
+  worker <- forkIOWithUnmask $ \unmask -> try @SomeException (unmask (action <* allowInterrupt)) >>= putMVar done
   flip finally (releaseTxBoundary >> bounded (readMVar done)) $ do
     awaitTxBoundary
     txStat 0 >>= (@?= 1)
@@ -178,7 +195,6 @@ cancelDecoder operation producer consumer = do
       Right _ -> assertFailure "pending decoder cancellation was not delivered"
     bounded (readMVar killed) >>= either throwIO pure
     balanced 1
-    if operation == "offset" then metadataBalanced else pure ()
 
 atomicOffsets :: TestEnv -> String -> C.CallbackPollMode -> IO ()
 atomicOffsets testEnv label mode =

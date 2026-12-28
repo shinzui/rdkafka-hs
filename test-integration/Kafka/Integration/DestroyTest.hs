@@ -22,6 +22,7 @@ import Kafka.CallbackTestSupport (runChildProbe)
 import Kafka.Consumer
 import Kafka.MessageTestSupport
 import Kafka.TestEnv
+import Kafka.Transaction qualified as T
 import Network.Socket qualified as N
 import Network.Socket.ByteString qualified as NB
 import System.Environment (lookupEnv)
@@ -214,8 +215,10 @@ runPollProbe label scenario = do
       props = brokersList (teBrokers env) <> groupId (makeGroupId env "drain") <> noAutoCommit <> callbackPollMode mode <> extraProp "enable.partition.eof" "false"
   withTopic env "drain" 1 $ \topic producer -> do
     beginPollProbe (if scenario == "control" then 1 else 0)
-    bracket (newAssignedConsumer props >>= either throwIO pure) destroyConsumer $ \c -> flip finally (openGate 3 >> releaseMessageBoundary) $ do
-      assign c [TopicPartition topic (PartitionId 0) PartitionOffsetBeginning] >>= (@?= Nothing)
+    let transactional = "Transactional" `elem` words scenario
+        acquire = if transactional then mkConsumerFor topic props else newAssignedConsumer props >>= either throwIO pure
+    bracket acquire destroyConsumer $ \c -> flip finally (openGate 3 >> releaseMessageBoundary) $ do
+      unless transactional $ assign c [TopicPartition topic (PartitionId 0) PartitionOffsetBeginning] >>= (@?= Nothing)
       case scenario of
         "control" -> do
           -- Run only against the old implementation. Hold its first release
@@ -245,7 +248,7 @@ runPollProbe label scenario = do
           attempts >>= (@?= [1, 0, 0, 0])
         _ | [name, kind] <- words scenario -> do
           let api = read kind
-              nativeRead = if api == Batch then BatchReads else readKind
+              nativeRead = if api `elem` [Batch, Transactional] then BatchReads else readKind
               send = produceTo producer topic 0
           case name of
             "idle" -> idleRace c nativeRead api 1
@@ -253,7 +256,7 @@ runPollProbe label scenario = do
             "wait" -> ordinary c nativeRead api topic send
             "indefinite" -> cancelIdle c nativeRead api
             _ -> do
-              mapM_ send (if api == Batch then ["first", "second", "third"] else ["first"])
+              mapM_ send (if api `elem` [Batch, Transactional] then ["first", "second", "third"] else ["first"])
               heldResult c topic sync api name
         _ -> die "unknown destroy probe"
       destroyConsumer c
@@ -265,7 +268,7 @@ runPollProbe label scenario = do
       pollStat Outstanding >>= (@?= 0)
       pollStat Overlap >>= (@?= if scenario == "control" then 1 else 0)
 
-data API = Plain | Attributed | Batch deriving stock (Eq, Read, Show)
+data API = Plain | Attributed | Batch | Transactional deriving stock (Eq, Read, Show)
 
 type Record = ConsumerRecord (Maybe BS.ByteString) (Maybe BS.ByteString)
 
@@ -275,6 +278,7 @@ readPoll :: KafkaConsumer -> API -> Int -> IO Answer
 readPoll c api ms = case api of
   Plain -> pure . first noOrigin <$> pollMessage c (Timeout ms)
   Attributed -> pure <$> pollMessageAttributed c (Timeout ms)
+  Transactional -> map (either (Left . noOrigin) (Right . T.transactionRecord)) <$> T.pollTransactionBatch c (Timeout ms) (BatchSize 3)
   Batch -> map (first noOrigin) <$> pollMessageBatch c (Timeout ms) (BatchSize 3)
 
 noOrigin :: KafkaError -> ConsumerMessageError
@@ -285,6 +289,7 @@ shutdown = [Left (noOrigin (KafkaResponseError RdKafkaRespErrState))]
 
 emptyAnswer :: API -> Answer
 emptyAnswer Batch = []
+emptyAnswer Transactional = []
 emptyAnswer _ = [Left (noOrigin (KafkaResponseError RdKafkaRespErrTimedOut))]
 
 pollCases :: String -> Bool -> [TestTree]
@@ -304,7 +309,9 @@ pollCases label sync =
     <> if sync
       then [testCase "live sync batch rejects without a read" (probe label "syncBatch")]
       else
-        [ testCase "both overlapping polls must drain" (probe label "overlap"),
+        [ testCase "idle transactional batch drains" (probe label "idle Transactional"),
+          testCase "transactional copy drains before release" (probe label "copy Transactional"),
+          testCase "both overlapping polls must drain" (probe label "overlap"),
           testCase "batch decoder exception drains all members" (probe label "decode Batch")
         ]
 
@@ -369,7 +376,7 @@ lateCalls :: KafkaConsumer -> Int -> IO ()
 lateCalls c count = do
   before <- attempts
   observePoll (-1) $ replicateM_ count $ do
-    forM_ [Plain, Attributed, Batch] $ \api -> readPoll c api 0 >>= (@?= shutdown)
+    forM_ [Plain, Attributed, Batch, Transactional] $ \api -> readPoll c api 0 >>= (@?= shutdown)
     forM_ [0, -1, maxBound] $ \size -> pollMessageBatch c (Timeout 0) (BatchSize size) >>= (@?= [Left (KafkaResponseError RdKafkaRespErrState)])
   attempts >>= (@?= before)
 
@@ -466,10 +473,10 @@ heldResult c topic sync api scenario = withMessageFault fault $ do
     messageStat 6 >>= (@?= count)
     lateCalls c 1
   where
-    count = if api == Batch then 3 else 1
+    count = if api `elem` [Batch, Transactional] then 3 else 1
     fault
       | scenario == "decode" = 1
-      | api == Batch = if scenario == "cancel" then 2 else 3
+      | api `elem` [Batch, Transactional] = if scenario == "cancel" then 2 else 3
       | otherwise = (if sync then 13 else 10) + if scenario == "cancel" then 0 else 1
 
 checkRecords :: TopicName -> [BS.ByteString] -> Answer -> IO ()
@@ -493,11 +500,11 @@ ordinary c readKind api topic send = do
         pollStat LastWait >>= (@?= ms)
   exits <- pollStat Exits
   finish <- spawn (observePoll (-1) (readPoll c api maxBound))
-  awaitStat Exits (exits + if api == Batch then 2 else 1)
+  awaitStat Exits (exits + if api `elem` [Batch, Transactional] then 2 else 1)
   send "first"
   finish >>= checkRecords topic ["first"]
   pollStat BadWait >>= (@?= 0)
-  when (api == Batch) $ do
+  when (api `elem` [Batch, Transactional]) $ do
     mapM_ send ["a", "b", "c"]
     untilTrue "full batch ready" ((>= 3) <$> queuedRecords)
     records <- observePoll (-1) (readPoll c Batch 0)

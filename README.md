@@ -303,7 +303,7 @@ closes return the following results, even after destruction finishes.
 | --- | --- |
 | `pollMessage` | `Left err` |
 | `pollMessageAttributed` | `Left (ConsumerMessageError err Nothing Nothing Nothing)` |
-| `pollMessageBatch` | `[Left err]` for every size and mode |
+| `pollMessageBatch`, `pollTransactionBatch` | `[Left err]` for every size and mode |
 
 Refused polls make no native calls. If a destroyer is interrupted, retry
 destruction. Admission stays closed. Idle reads wait at most 50 ms at a time,
@@ -460,6 +460,39 @@ shutdownProducer producer =
       _ <- flushProducerTimeout producer (Timeout 1000) -- serves the purged reports
       pure ()
 ```
+
+## Transactional source offsets
+
+For an async subscriber that writes output and advances input together, set
+`noAutoCommit` and `noAutoOffsetStore`. Use a unique transactional producer
+per worker and call `initTransactions` before processing. Readers that
+should see only committed output need `isolation.level=read_committed`.
+
+1. Call `Kafka.Transaction.pollTransactionBatch`. Keep each `TransactionRecord`
+   and use `transactionRecord` to read its contents. Handle every poll error.
+2. Begin a transaction, process a contiguous sequence from one partition in
+   offset order and confirm output delivery. Pass its last wrapper and the
+   original consumer to `commitTransactionRecordOffset`. This stages the next
+   offset. Call `commitTransaction` only after successful staging.
+3. A local membership error is a nonfatal, nonretriable `KafkaBadSpecification`
+   with `kafkaErrorTxnRequiresAbort` set. **Abort the transaction** and check
+   the result. Discard all buffered work, even for retained partitions.
+   Once assignment stabilizes, call `rewindConsumer` with a positive timeout.
+   Check the result and repeat recovery if ownership changed during rewind.
+   Resume with fresh wrappers. Uncommitted partitions rewind to the beginning.
+
+If you use `commitOffsetMessageTransaction` with plain records, always pass
+the consumer that read them. After any successful read, including a wrapped
+read, a rebalance makes plain records ambiguous on that consumer. Fresh polls
+cannot restore eligibility. After abort, discard buffered records and recreate
+the consumer in the same group to continue using plain sends. Manual and
+synchronous consumers retain their existing send behavior. Serialize their
+polls and sends and discard revoked work yourself.
+
+Serialize all sends with teardown. Retry a retriable send with the same
+record and consumer. The library rechecks eligibility on every attempt and
+after native success. Broker validation of membership after the local check
+requires `TxnOffsetCommit` version 3 or later.
 
 ## Development
 

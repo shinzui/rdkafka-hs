@@ -7,8 +7,8 @@ changing the binding module, and `just bindings-check` to verify.
 - librdkafka: 2.15.0
 - Header: `src/rdkafka.h`, sha256 `33cca14d9fc87117100ce90bd84f2006b8ba521c788055db6af614d0f2f7ca2f`
 - Exported functions: 495
-- Bound: 137
-- Unbound: 358
+- Bound: 142
+- Unbound: 353
 
 ## librdkafka version
 
@@ -317,7 +317,7 @@ changing the binding module, and `just bindings-check` to verify.
 
 ## KafkaConsumer (C)
 
-18 of 28 bound.
+23 of 28 bound.
 
 | C function | Haskell binding |
 | --- | --- |
@@ -338,18 +338,18 @@ changing the binding module, and `just bindings-check` to verify.
 | `rd_kafka_committed` | `rdKafkaCommitted` |
 | `rd_kafka_position` | `rdKafkaPosition` |
 | `rd_kafka_consumer_group_metadata` | `rdKafkaConsumerGroupMetadata` |
+| `rd_kafka_consumer_group_metadata_new_with_genid` | `newGroupMetadata` |
+| `rd_kafka_consumer_group_metadata_group_id` | `metadataGroup` |
+| `rd_kafka_consumer_group_metadata_group_instance_id` | `metadataInstance` |
+| `rd_kafka_consumer_group_metadata_member_id` | `metadataMember` |
+| `rd_kafka_consumer_group_metadata_generation_id` | `metadataGeneration` |
 | `rd_kafka_consumer_group_metadata_destroy` | `rdKafkaConsumerGroupMetadataDestroy` |
 
-<details><summary>Unbound (10)</summary>
+<details><summary>Unbound (5)</summary>
 
 - `rd_kafka_consumer_close_queue`
 - `rd_kafka_commit_queue`
 - `rd_kafka_consumer_group_metadata_new`
-- `rd_kafka_consumer_group_metadata_new_with_genid`
-- `rd_kafka_consumer_group_metadata_group_id`
-- `rd_kafka_consumer_group_metadata_group_instance_id`
-- `rd_kafka_consumer_group_metadata_member_id`
-- `rd_kafka_consumer_group_metadata_generation_id`
 - `rd_kafka_consumer_group_metadata_write`
 - `rd_kafka_consumer_group_metadata_read`
 

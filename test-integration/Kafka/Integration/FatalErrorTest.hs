@@ -22,6 +22,7 @@ import Data.Text qualified as Text
 import Kafka.Consumer
 import Kafka.MessageTestSupport
 import Kafka.TestEnv
+import Kafka.Transaction qualified as T
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -147,6 +148,7 @@ probePolls env label mode = withTopic env label 1 $ \topic producer -> do
     pollMessage consumer wait >>= (@?= Left fatal)
     pollMessageAttributed consumer wait >>= (@?= Left (ConsumerMessageError fatal Nothing Nothing Nothing))
     pollMessageBatch consumer wait size >>= (@?= [Left fatal])
+    map (fmap T.transactionRecord) <$> T.pollTransactionBatch consumer wait size >>= (@?= [Left fatal])
     checkFatalProbe "fatal diagnostic" WithText (consumerFatalError consumer) >>= \case
       Just (cause, description) -> do
         cause @?= KafkaResponseError RdKafkaRespErrFencedInstanceId

@@ -38,6 +38,7 @@ module Kafka.Internal.Setup
 where
 
 import Kafka.Internal.CallbackOwner (CallbackOwner, newCallbackOwner)
+import Kafka.Internal.Membership (ReaderState, initialState)
 import Kafka.Internal.RdKafka (CCharBufPointer, RdKafkaConfResT (..), RdKafkaConfTPtr, RdKafkaQueueTPtr, RdKafkaTPtr, RdKafkaTopicConfTPtr, nErrorBytes, newRdKafkaConfT, newRdKafkaTopicConfT, rdKafkaConfSet, rdKafkaTopicConfSet)
 import Kafka.Types (Headers, KafkaError (..), Millis, PartitionId, TopicName)
 
@@ -103,6 +104,7 @@ data KafkaConf = KafkaConf
     kcfgCallbackOwner :: CallbackOwner,
     -- | Copied records/errors returned while serving callbacks. No native owners.
     kcfgPendingMessages :: IORef PendingMessages,
+    kcfgReader :: IORef ReaderState,
     kcfgPollState :: IORef PollState,
     kcfgDrained :: MVar ()
   }
@@ -212,6 +214,7 @@ newKafkaConf =
     <*> newMVar ClientOpen
     <*> newCallbackOwner
     <*> newIORef emptyPendingMessages
+    <*> newIORef initialState
     <*> newIORef (PollState False 0)
     <*> newEmptyMVar
 

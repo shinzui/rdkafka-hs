@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-28
+
+* **Update**: Mark BUG-1 fixed in the unreleased tree after checking both handoff protocols and replay through output EOF.
+
 * **Update**: Mark BUG-2 fixed on the default branch after reproducing the delay and checking the repaired loop against a blocking rollback.
 
 ## 2026-12-27

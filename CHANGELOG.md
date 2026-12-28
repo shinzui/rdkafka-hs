@@ -7,8 +7,19 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ## [Unreleased]
 
+### Added
+
+- `Kafka.Transaction` now exposes `pollTransactionBatch`, `TransactionRecord`,
+  `transactionRecord` and `commitTransactionRecordOffset`. Async subscribers
+  can abort, discard buffered work and rewind under a stable assignment
+  before resuming with fresh records.
+
 ### Fixed
 
+- Async transactional sends reject stale read membership with an
+  abort-required error. After a rebalance following delivery, users of
+  `commitOffsetMessageTransaction` must recreate the consumer in the same
+  group to resume plain sends. See [recovery steps](README.md#transactional-source-offsets).
 - Ready async batches no longer wait for the background callback thread's
   100 ms idle delay.
 - `destroyConsumer` now waits for record polls to release their native

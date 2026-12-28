@@ -27,6 +27,11 @@ provenance:
       at: 2026-12-28T22:19:17Z
       mode: "implement"
       note: "Implement and verify assignment fencing, transactional batches and replay after a handoff."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T23:12:34Z
+      mode: "implement"
+      note: "Complete replay for both reader APIs, challenge the send race with live metadata and verify the repair."
 ---
 
 # Fence transactional offset sends across consumer rebalances
@@ -44,8 +49,8 @@ A worker reads input, writes output and commits the next input offset in one Kaf
 ## Progress
 
 - [x] 2026-12-28 — The stable control committed offset 1. Against inherited code, both witnessed handoffs failed the stale-send assertion. The observer matched the later membership, from generation 1 to 2 for range and 1 to 3 for cooperative-sticky.
-- [ ] Both send paths fence stale reads, including a handoff during the send. A batch carrying its own membership can commit fresh reads after reassignment.
-- [ ] Recovery produces exactly 2,000 distinct committed outputs, with correct source offsets and balanced native resources.
+- [x] 2026-12-28 — Both APIs rejected stale reads before native entry. Both paused sends used the original membership and required abort. Restoring live lookup in an isolated copy failed both race assertions with sent generation 2 and read generation 1. A fresh wrapped read committed after reassignment.
+- [x] 2026-12-28 — Both recovery cases saw 100 committed outputs and unchanged source positions after abort. Reader recreation with range and rewind with cooperative-sticky each yielded 2,000 labels once through EOF, next offset 500 on all four partitions and 40 balanced reconstructed metadata owners.
 
 ## Surprises & Discoveries
 
@@ -68,6 +73,10 @@ On 2026-12-28, use strict copies of the native membership fields to preserve gro
 On 2026-12-28, recheck local assignment after a successful native send. The observer sees the arguments passed to the library. Broker enforcement depends on the negotiated offset commit protocol, so a completed local handoff during the call must still tell the caller to abort. A send only stages offsets. The caller must honor that error and never commit the affected transaction.
 
 ## Outcomes & Retrospective
+
+The 18 rebalance-fence cases distinguish a rejected send, a staged offset and a committed result. A separate simulated native success exercises the post-send check independently of broker rejection. The two real races check the membership passed to the native call. Both replay cases check committed input positions and read output to partition EOF. [ADR-28](../adr/transactional-offsets-use-the-read-membership.md) records the recovery contract and the limitation of plain records.
+
+On 2026-12-28, the local Redpanda run passed all 825 integration tests and the unit suite passed all 78 tests. The transaction mutation control passed 70 tests and each of the 13 compiled changes failed its intended assertion. After expanding a private type alias in the public accessor signature, Haddock built and all 78 unit and 70 transaction tests passed again. The binding inventory and documentation checks passed. Mori reported the existing schema hash warning in `mori.dhall`.
 
 ## Context and Orientation
 
@@ -140,6 +149,7 @@ just test-it '--test-options=-p /destroy/'
 just test-it '--test-options=-p /messages/'
 just test-it '--test-options=-p /fatal/'
 just test-it '--test-options=-p /rebalance-errors/'
+just test-mutations transaction
 just test
 just test-it
 just docs-check

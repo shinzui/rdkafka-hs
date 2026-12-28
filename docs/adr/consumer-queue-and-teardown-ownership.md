@@ -2,7 +2,7 @@
 type: Architecture Decision Record
 title: Consumer queue and teardown ownership
 description: Manual assignment shares subscription queue routing, and destroyConsumer synchronously stops polling, releases queue references and destroys the client without a graceful group close.
-timestamp: 2026-12-28T18:33:51Z
+timestamp: 2026-12-28T23:14:05Z
 generated:
   by: codex-cli/gpt-6-astra
   at: "2026-10-22T00:05:10Z"
@@ -35,7 +35,8 @@ potentially blocking graceful group close. Callers wanting graceful departure
 close before destroying. Concurrent destroy calls join the same cleanup and return
 only after it finishes; cleanup is not skipped because a flag was set early.
 
-Only `pollMessage`, `pollMessageAttributed` and `pollMessageBatch` may overlap
+Only `pollMessage`, `pollMessageAttributed`, `pollMessageBatch` and
+`pollTransactionBatch` may overlap
 immediate destruction. Serialize polls with graceful close and serialize
 commits, seeks, explicit callback polls and other ordinary operations with
 teardown. Never destroy from a librdkafka callback. Event descriptors must stay open until notification has been
@@ -48,8 +49,8 @@ applications retain bounded fatal-state checks when waiting for records.
 Implemented on 2026-10-22 by
 [the assign-only observer plan](../plans/5-support-a-bounded-assign-only-observer-consumer.md).
 
-Queue routing lives in `Kafka.Consumer.Callbacks.forwardPartitionsToMessageQueue`,
-used by both the rebalance callback and `Kafka.Consumer.assign`, and it releases
+Queue routing lives in `Kafka.Consumer.Callbacks.redirectPartitionQueue`,
+shared by the rebalance callback and manual assignment. It releases
 each partition-queue reference as soon as the forward is set. Manual assignment
 forwards before `rd_kafka_assign`, so no record can reach librdkafka's consumer
 queue (which the async background loop drains and discards). It forwards again

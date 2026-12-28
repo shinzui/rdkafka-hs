@@ -105,6 +105,8 @@ library
     Kafka.Consumer.Callbacks
     Kafka.Consumer.Convert
     Kafka.Internal.CallbackOwner
+    Kafka.Internal.ConsumerBatch
+    Kafka.Internal.Membership
     Kafka.Internal.RdKafka
     Kafka.Internal.Setup
     Kafka.Internal.Shared

@@ -1,4 +1,4 @@
-module Kafka.TransactionTestSupport (withTxProducer, noTxError, sampleAssignment, sentMembership, sendCount, withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
+module Kafka.TransactionTestSupport (setTxMode, metadataControl, withLists, releaseLists, awaitList, checkLists, withTxProducer, noTxError, sampleAssignment, sentMembership, sendCount, withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (bracket, bracket_, finally, throwIO)
@@ -14,7 +14,7 @@ import Kafka.Producer qualified as P
 import Kafka.TestEnv (TestEnv, prefixedName, releaseProducer)
 import Kafka.Transaction qualified as T
 import System.Timeout (timeout)
-import Test.Tasty.HUnit (assertBool, assertFailure)
+import Test.Tasty.HUnit (assertBool, assertFailure, (@?=))
 
 foreign import ccall unsafe "rdkafka_hs_test_tx_begin" begin :: CInt -> IO ()
 
@@ -75,3 +75,26 @@ withTxProducer testEnv label transactional brokers = bracket acquire cleanup
 
 noTxError :: Maybe T.TxError -> IO ()
 noTxError = maybe (pure ()) (assertFailure . show . T.getKafkaError)
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_mode" setTxMode :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_control" metadataControl :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_lists_begin" listBegin :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_lists_end" listEnd :: IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_lists_release" releaseLists :: IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_lists_stat" listStat :: CInt -> IO CInt
+
+withLists :: CInt -> IO a -> IO a
+withLists value = bracket_ (listBegin value) listEnd
+
+checkLists :: Int -> IO ()
+checkLists n = mapM listStat [0, 1, 2] >>= (@?= [fromIntegral n, fromIntegral n, 0])
+
+awaitList :: IO ()
+awaitList = timeout 5000000 loop >>= maybe (assertFailure "sender failed to allocate a list") pure
+  where
+    loop = listStat 3 >>= \n -> if n == 1 then pure () else threadDelay 1000 >> loop

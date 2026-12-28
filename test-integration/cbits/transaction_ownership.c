@@ -166,7 +166,14 @@ rd_kafka_error_t *rd_kafka_send_offsets_to_transaction(rd_kafka_t *client,
     const rd_kafka_consumer_group_metadata_t *metadata, int timeout) {
   REAL(rd_kafka_send_offsets_to_transaction); int value = current_mode();
   pthread_mutex_lock(&lock);
-  if (enabled) { counts[13]++; snapshot(1, metadata); }
+  if (enabled) {
+    counts[13]++; snapshot(1, metadata);
+    const char *group = rd_kafka_consumer_group_metadata_group_id(metadata);
+    const char *instance = rd_kafka_consumer_group_metadata_group_instance_id(metadata);
+    if (group && strstr(group, "grüppe")) {
+      counts[19] = !instance ? 1 : !strcmp(instance, "instance") ? 2 : -1;
+    }
+  }
   if (enabled && offsets && offsets->cnt == 1) counts[12] = offsets->elems[0].offset;
   pthread_mutex_unlock(&lock);
   return track(client, overridden(value) ? (value == 201 ? NULL : fixture(value)) : real(client, offsets, metadata, timeout));
@@ -196,16 +203,63 @@ int rd_kafka_error_is_retriable(const rd_kafka_error_t *error) {
 int rd_kafka_error_txn_requires_abort(const rd_kafka_error_t *error) {
   REAL(rd_kafka_error_txn_requires_abort); reading(error, 5); return real(error);
 }
+/* Observe only application-owned metadata, ignoring librdkafka's internal
+ * constructor calls and independent assignment samples. */
+static struct { rd_kafka_consumer_group_metadata_t *ptr; int rebuilt; } owners[64];
+static rd_kafka_consumer_group_metadata_t *control;
+static rd_kafka_consumer_group_metadata_t *own(rd_kafka_consumer_group_metadata_t *ptr, int rebuilt) {
+  pthread_mutex_lock(&lock);
+  if (enabled && ptr) {
+    int i;
+    for (i = 0; i < 64 && owners[i].ptr; ++i) {}
+    if (i == 64) abort();
+    owners[i].ptr = ptr; owners[i].rebuilt = rebuilt;
+    counts[rebuilt ? 16 : 6]++;
+  }
+  pthread_mutex_unlock(&lock);
+  return ptr;
+}
+
 rd_kafka_consumer_group_metadata_t *rd_kafka_consumer_group_metadata(rd_kafka_t *client) {
   REAL(rd_kafka_consumer_group_metadata);
-  rd_kafka_consumer_group_metadata_t *result = real(client);
-  pthread_mutex_lock(&lock); if (enabled && result) counts[6]++; pthread_mutex_unlock(&lock);
-  return result;
+  pthread_mutex_lock(&lock); if (enabled) counts[11]++; pthread_mutex_unlock(&lock);
+  if (current_mode() == 400) return NULL;
+  return own(real(client), 0);
+}
+rd_kafka_consumer_group_metadata_t *rd_kafka_consumer_group_metadata_new_with_genid(
+    const char *group, int32_t generation, const char *member, const char *instance) {
+  REAL(rd_kafka_consumer_group_metadata_new_with_genid);
+  rd_kafka_consumer_group_metadata_t *result = real(group, generation, member, instance);
+  Dl_info info;
+  if (!dladdr(__builtin_return_address(0), &info) || !info.dli_fname) abort();
+  if (strstr(info.dli_fname, "/librdkafka.")) return result;
+  return own(result, 1);
 }
 void rd_kafka_consumer_group_metadata_destroy(rd_kafka_consumer_group_metadata_t *metadata) {
   REAL(rd_kafka_consumer_group_metadata_destroy);
-  pthread_mutex_lock(&lock); if (enabled && metadata) counts[7]++; pthread_mutex_unlock(&lock);
-  real(metadata);
+  pthread_mutex_lock(&lock);
+  if (enabled && !metadata) counts[18]++;
+  if (metadata) for (int i = 0; i < 64; ++i) {
+    if (owners[i].ptr == metadata) {
+      counts[owners[i].rebuilt ? 17 : 7]++;
+      owners[i].ptr = NULL;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&lock);
+  if (metadata) real(metadata);
+}
+void rdkafka_hs_test_tx_control(int release) {
+  if (release) {
+    rd_kafka_consumer_group_metadata_destroy(control);
+    control = NULL;
+  } else {
+    if (control) abort();
+    control = rd_kafka_consumer_group_metadata_new_with_genid("control", 42, "member", NULL);
+  }
+}
+void rdkafka_hs_test_tx_mode(int value) {
+  pthread_mutex_lock(&lock); mode = value; pthread_mutex_unlock(&lock);
 }
 
 /* Reproduce the inherited decode-without-destroy sequence on the same live,
