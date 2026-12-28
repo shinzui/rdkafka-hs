@@ -2,6 +2,8 @@
 
 [Plan 27](../plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md) measures the cost of draining an existing backlog. These are exploratory workstation results from 2026-12-28 UTC. [IR-7](../improvement-requests/7-reduce-the-processor-cost-of-single-record-consumer-polls.md) requires a separate published-client comparison on the calibrated Linux cell.
 
+The combined build (`both27`, `cf83dc3`) reduced mean CPU time from 4,243 to 2,875 ns/record against the starting checkout. Throughput rose from 387,618 to 626,758 records/s and allocation fell from 7,045 to 4,586 bytes/record. The [measurement record](single-record-poll-cost.json) includes source and executable identities, timestamps, run IDs and paired intervals. Compare within a row because the same controls varied between series.
+
 ## Controls
 
 The published release used 574 more process CPU ns/record than hw-kafka-client locally. The later checkout added 717 bytes/record over the release. Its CPU interval includes zero, so these data cannot assign a CPU penalty to poll admission, sliced waits or the background callback schedule. The original cell gap was 1,534 ns/record on different hardware. Neither experiment prices an individual safety check.
@@ -15,6 +17,10 @@ Each row below covers five interleaved pairs. The three columns show the **secon
 | before27 → after27 (topic only) | −448 [−608, −288] | +82,448 [53,844, 111,052] | −2,458 [−2,484, −2,432] |
 | before27 → queue27 | +145 [58, 232] | −15,490 [−30,001, −979] | −126 [−144, −107] |
 | before27 → leaf27 | −812 [−1,025, −599] | +138,379 [111,418, 165,340] | −4 [−17, 8] |
+| before27 → both27 | −1,367 [−1,570, −1,165] | +239,139 [155,764, 322,514] | −2,460 [−2,476, −2,444] |
+| hw-baseline → both27 | −758 [−1,061, −455] | +161,195 [110,610, 211,780] | −1,360 [−1,397, −1,322] |
+
+The last series averaged 496,534 versus 657,729 records/s, 3,570 versus 2,812 CPU ns/record and 5,939 versus 4,579 bytes/record. All three exploratory checks passed. The paired adverse ratios were 0.756 [0.697, 0.819] for throughput, 0.786 [0.712, 0.868] for CPU and 0.771 [0.765, 0.777] for allocation. The harness divides baseline by candidate for throughput and candidate by baseline for the costs.
 
 ## What changed
 
@@ -25,6 +31,14 @@ The polling thread lost its sampled decoder frames. In the uninstrumented trials
 The isolated queue trial (`736ea47` in a disposable clone) selected the queue once after checking for fatal errors and skipped the pending buffer when a separate queue existed. Only the synchronous branch of `pollConsumerEvents'` appends copies. The queue is installed before the callback loop starts. Immediate destruction drains admitted polls before releasing it, whereas graceful close still requires caller serialization. This edit saved some allocation but increased CPU and reduced throughput, so it was discarded.
 
 The accessor trial (`dd031c7` in a disposable clone) changed the calling convention for the two bounded native field reads as one experiment. The generated imports confirm that the fatal query, header parsing and both queue operations remain safe. [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) records the lifetime constraints. The reduction in `threadPaused` samples is consistent with fewer runtime handoffs. Only the uninstrumented pairs quantify the saving. These figures cannot separate the two field reads or be added to the decoder saving to predict the combined result.
+
+## Allocation limits
+
+The default idle comparison measured 4,036.80 bytes/poll over 1,727 polls for hw-baseline (`CvqhBB`) and 4,478.25 over 1,746 for both27 (`JjLZTD`). The absolute difference of 441.44 was within 1,024. The default million-record drain (`XCeShy`) used 4,547.70 bytes/record, below 7,168. The plan's check passed on unrounded values.
+
+Idle results are sensitive to garbage collection. Cumulative allocation is updated at collections, so a collection near the end of a short window can change the estimate substantially. No idle poll decodes a record. The decoder alone exceeded the idle limit twice (+5,668 and +6,279 bytes/poll). The queue trial also exceeded it (+5,742). An extra diagnostic with `GHCRTS=-A128k` on both arms measured 3,762.15 versus 5,521.08 bytes/poll (`VuqVzp` and `WBwoFZ`). That difference of 1,758.93 exceeds the limit under the smaller allocation area. The default result provides no guarantee under other runtime settings.
+
+Two preliminary inlining experiments failed to resolve this sensitivity. Inlining `waitForRecords` alone (`wait27`) added 6,419 bytes/poll against the default baseline. Inlining that function, `withRecordPoll`, `fromMessagePtrAttributed` and `withPolledMessage` on top of both27 (`inline27`) gave +427 by default and +1,740 with the smaller allocation area. Neither experiment advanced to paired drains.
 
 ## Profiles
 
@@ -38,6 +52,7 @@ The sampling copy wrote markers immediately around the measured loop. Each two-s
 | profile-after27.FGtW3a | 372 | 207 | 19 | 0 | 17 | 22 | 1406/1488 | 5090/5207 |
 | profile-queue27.c3k4Vd | 305 | 151 | 10 | 8 | 32 | 43 | 1166/1220 | 4512/4575 |
 | profile-leaf27.UJbBQd | 212 | 74 | 12 | 11 | 20 | 28 | 781/848 | 3105/3180 |
+| profile-both27.FJpeio | 336 | 150 | 10 | 0 | 27 | 44 | 1267/1344 | 4914/5040 |
 
 ## Reproduction and identity
 

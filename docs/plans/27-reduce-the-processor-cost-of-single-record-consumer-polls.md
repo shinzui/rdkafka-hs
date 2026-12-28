@@ -42,19 +42,23 @@ A service that calls `pollMessage` once per record should drain a backlog faster
 ## Progress
 
 - [x] 2026-12-28 — Matched profiles and five uninstrumented pairs isolated the topic-name conversion. Removing the intermediate character list saved 448 CPU ns/record (95% interval 288–608) and 2,458 bytes/record. [Measurements](../testing/single-record-poll-cost.md) separate that shared cost from the original regression.
-- [ ] The optimized candidate improves the measured path while preserving errors, ownership, shutdown and both allocation limits.
+- [x] 2026-12-28 — The combined candidate saved 32% CPU against the starting checkout and passed both default allocation checks. The normal, mapped and extracted suites passed, and all 14 compiled faults failed as intended.
 - [ ] The verified published package passes throughput, processor time and allocation policy in ten interleaved pairs, with all trial identities and intervals retained.
 
 Use `de4d9683c71142110526b5844cda71329aa24c2c` for `before27` on every restart. Its Git archive has SHA-256 `5756dd7d7abb3f1dd4423538dacd8d8faaf7ab2f994765c1a9ea1377f8dac409`.
 
-The first candidate `after27` is the decoder alone at `f4a34bd`. Its drain passed allocation but the default idle comparison failed twice. Use fresh names for later trials and any combined candidate.
+The retained build is `both27` at `cf83dc3bc247cdc7bab779834a9e053a946e8080`. The [run inventory](../testing/single-record-poll-cost.json) identifies each archive, executable and sample. The first candidate `after27` is the decoder alone at `f4a34bd`. Its drain passed allocation but the default idle comparison failed twice. Use fresh names when repeating local trials.
+
+The user authorized a verified GitHub and Hackage release, excluding paid cell time. The release procedure requires approval of the proposed 1.1.0.2 version and changelog before editing the release files. After approval, repeat the checks at the versioned commit, verify the remote tag and archive, advance the published cohort and run its local allocation checks. Keep [IR-7](../improvement-requests/7-reduce-the-processor-cost-of-single-record-consumer-polls.md) open pending the separately authorized ten-pair comparison.
 
 
 ## Surprises & Discoveries
 
+The first mapped run missed shutdown and deadline expiry inside the callback lock in `waitForRecords`. The idle background poll now sleeps outside that lock. Two new batch cases hold another admitted poll there, wait for the retry to block, then force shutdown or let the original deadline expire. They count native reads after the lock opens. Both branches ran on the repeat.
+
 [FRIC-2](../friction-log/2-local-poll-comparisons-share-a-cohort-plan-hash.md) explains why the local series need a replay. The suite uses the package plan hash for the varying cohort. This ignores a change between local archives with the same package versions and flags. All ten trials were usable. The local control comparison holds the plan hash fixed and the independent digest checks below establish which executable ran.
 
-The idle sampler reads cumulative allocation at garbage collections. In the first comparison the baseline advanced once during measurement and the decoder build twice, the second time at 27 seconds from sampler start in a window ending near 28 seconds. An idle poll never decodes a topic. Compare identical default scenarios again after reducing work common to empty and successful polls.
+The idle sampler reads cumulative allocation at garbage collections. In the first comparison the baseline advanced once during measurement and the decoder build twice, the second time at 27 seconds from sampler start in a window ending near 28 seconds. An idle poll never decodes a topic. The combined build passed the default check. A diagnostic with `GHCRTS=-A128k` exceeded the limit by 735 bytes/poll. Changing inlining did little to narrow that difference.
 
 On 2026-12-28 the local five-pair comparison reproduced the historical CPU gap at +574 ns/record (95% interval +434 to +713). The checkout then added 717 bytes/record over the release, but its CPU interval of −58 to +300 ns/record did not establish a change. The published descriptors resolve different versions of `network`. The checkout and candidate share the release's version.
 
@@ -62,6 +66,8 @@ The December 28 cell results record one capability at process startup. The seale
 
 
 ## Decision Log
+
+On 2026-12-28, retain the combined decoder and field reads. Its paired CPU interval against the checkout is entirely favorable, and both throughput and allocation improved. Leave admission, fatal checks, queue selection, callback processing, retry deadlines and cleanup intact. Keep the original default allocation checks for the release and report sensitivity to collection timing separately.
 
 On 2026-12-28, drop the queue experiment. Its five pairs cost an extra 145 CPU ns/record (95% interval +58 to +232) despite saving 126 bytes. Keep the two bounded field accesses in [ADR-18](../adr/polled-messages-have-one-scoped-owner.md) on the faster calling convention after confirming a 599–1,025 ns/record saving against the checkout. Preserve safe polling, diagnostic and header calls. Measure the combined build independently.
 
@@ -73,6 +79,30 @@ On 2026-12-28, separate the published 1.1.0.1 build from the pre-change checkout
 
 
 ## Outcomes & Retrospective
+
+### Local performance
+
+The [paired measurements](../testing/single-record-poll-cost.md) show a saving of 1,367 CPU ns/record against `before27` (95% interval 1,165–1,570). The final build also beat hw-kafka-client 5.3.0 on all three exploratory metrics. The decoder and two field reads were isolated in separate trials. Both clients paid conversion costs, and the workstation comparisons do not establish the cause of the historical Linux gap. All seven five-pair series passed the per-run record and identity checks. The default idle difference was +441.44 bytes/poll and the million-record drain used 4,547.70 bytes/record. Repeat both on the published cohort.
+
+### Behavior and ownership
+
+The new synchronous and asynchronous cases inspect complete plain and attributed records after release and subsequent timeouts. A native fixture exercises the non-ASCII fallback with Latin-1. The compiled truncation fault first affected the producer's delivery confirmation. Moving it to the consumer conversion isolated the expected record mismatch. The native retained-object control and the truncation test detect different failures.
+
+On Apple Silicon Darwin, GHC 9.12.4 and librdkafka 2.15.0 with private Redpanda v26.2.1, normal, mapped and extracted suites at `955300f` each passed 78 unit and 804 integration tests. This revision adds test and runner changes only to the measured library. Focused runs passed 6 fatal, 94 message, 146 destruction, 14 callback buffer and 4 runtime cases. The four nonthreaded cases passed independently. A separate Apple Clang 21 AddressSanitizer build of `mori://confluentinc/librdkafka` at `9a94e11452cdeb0a844db44ee5dd01ccbe17d3ab` (revision URI pending) detected the intentional use-after-free and passed all 41 message tests. The logs are in `dist-compatibility/plan27-local/asan-{control,messages}.log`. Leak detection was disabled.
+
+The unchanged controls passed and all eight buffer, five message and one runtime mutations failed at the intended assertions. The three manifests under `dist-mutations/` (`20261228T215216Z-buffer-53525-0`, `20261228T220011Z-messages-93060-0` and `20261228T215903Z-runtime-81812-0`) identify the same tested revision, source fingerprint and package archive.
+
+### Coverage and packaging
+
+All 43 tooling checks passed. The measured fingerprint is `c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68`. The combined manifest includes the 17 authentication and nine broker cases on isolated Apache Kafka 4.4.0 with Java 21.0.11. Both topic configuration policies passed. We remapped classifications against unchanged source lines and found no unexplained handwritten miss. The default inventory exits 1 because it also lacks the supplemental tests. With `--evidence dist-compatibility/plan27-local/combined.json`, the development and strict checks exit 1 only for stale `ENV-linux`, `ENV-newer` and `ENV-producer-native-headers`. We refreshed 178 contracts and retained the prior evidence on those three.
+
+The unpublished archive kept version 1.1.0.1 with SHA-256 `e907d470c32265e450424150e6d0392d2637507167229928392f6eb313f87696`. A disposable checkout of `mori://shinzui/kafka-effectful` at `75b5676c58eee3f333d3438aac1fbef53672a6a6` (revision URI pending) used that extraction in all five declarations. The examples built and all 44 tests passed. Cabal verified the exact source path and version in the build plan. Haddock produced the documentation archive with unused import and link warnings.
+
+Formatting, Cabal checks, binding inventory, bundle validation, Nix build and flake checks passed. Mori warned that the recorded schema hash differs from its embedded schema. Only `docs/testing/coverage-matrix.json` changed inside the repack after the evidence refresh. Its archive SHA-256 is `42bc5d03851546620e1f48e7c28797c84315643300bdf6746e7070db294ca0cd`.
+
+### Friction
+
+[FRIC-2](../friction-log/2-local-poll-comparisons-share-a-cohort-plan-hash.md) was accepted for local trials with independent source and executable verification. [FRIC-3](../friction-log/3-downstream-replay-selected-the-library-as-a-test-target.md) was resolved by selecting the downstream test component explicitly. [FRIC-4](../friction-log/4-buffer-mutation-control-exceeds-its-process-timeout.md) was resolved by giving the full unmodified public contract control five minutes. Its 326 cases took 187 seconds. The individual tests and compiled faults retain their existing timeouts.
 
 
 ## Context and Orientation
@@ -230,9 +260,9 @@ profile_poll_trial profileBefore27
 If the window ends too early, shorten the sample equally and repeat. If symbols are missing, rebuild both sides with identical debugging information and repeat. Never use instrumented results for the policy verdict. For each experiment, change one operation relative to `before27` and commit it. From `$work/suite` run the following with a fresh name for each experiment. Check that the source diff isolates the intended operation. Repeat for the combined candidate against the original checkout, then compare that candidate with the historical baseline too.
 
 ```bash
-candidate=$(git -C "$library" rev-parse HEAD)
+candidate=$(git -C "$library" rev-parse cf83dc3)
 git -C "$library" diff "$before" "$candidate" -- src
-trial=after27  # Reserve this name for the combined candidate. Use e.g. queue27 for one edit.
+trial=both27  # For isolated edits change both the revision and trial name.
 build_poll_trial "$trial" "$candidate"
 compare_poll_trials before27 "$trial"
 (cd "$work/profiles" && build_poll_trial "profile-$trial" "$candidate" &&
@@ -288,10 +318,10 @@ just docs-check
 
 Require actual selected tests, passing unchanged controls and failures of the intended assertions on deliberately broken builds. The `buffer` mutations exercise synchronous delivery, order, pause and invalidation in `test-integration/Kafka/Integration/ConsumerStateContractTest.hs`. Verify the four cases in `test-integration/Kafka/Integration/RuntimeContractTest.hs` in the regular threaded suite and the separate nonthreaded build, including synchronous record delivery and rejection of asynchronous construction without thread support. Adjust `scripts/test-mutations.hs` if a source edit moves a mutation target. Regenerate `docs/bindings.md` with `just bindings-inventory` if the binding inventory changes. Follow [the coverage guide](../testing/coverage.md) to inspect `dist-coverage/reports/misses.json` and refresh only proven entries in `docs/testing/coverage-matrix.json`. Investigate failures against the pre-change tree. Report stale or absent supplemental evidence separately, as Plan 25 did. Do not label a partial run complete compatibility coverage.
 
-In `$work/suite` run the following for `after27`. Repeat in the release verification checkout with `trial=released` after publication. Set `base_idle`, `trial_idle` and `trial_drain` to the three printed `run=` paths in that order.
+In `$work/suite` run the following for `both27`. Repeat in the release verification checkout with `trial=released` after publication. Set `base_idle`, `trial_idle` and `trial_drain` to the three printed `run=` paths in that order.
 
 ```bash
-trial=after27  # Set this to released for the post-publication check
+trial=both27  # Set this to released for the post-publication check
 just scenario hw-baseline rdkafka/client/benchmark/poll-idle-cost
 just scenario "$trial" rdkafka/client/benchmark/poll-idle-cost
 just scenario "$trial" rdkafka/consumer/benchmark/drain-throughput
@@ -360,7 +390,12 @@ git clone --local "$(mori path "${downstream#mori://}")" "$proof/downstream"
   git diff -- kafka-effectful.cabal
   printf 'packages: . %s\n' "$pkg" > cabal.project
   cabal build all -fexamples
-  cabal test kafka-effectful
+  test "$(grep -c "rdkafka-hs ==$version" kafka-effectful.cabal)" = 5
+  cabal test test:kafka-effectful-test --test-show-details=direct
+  jq -e --arg dir "$pkg" --arg ver "$version" '
+    [.["install-plan"][] | select(.["pkg-name"]=="rdkafka-hs" and .["component-name"]=="lib")] |
+    length==1 and .[0]."pkg-version"==$ver and .[0]."pkg-src".path==$dir
+  ' dist-newstyle/cache/plan.json
 )
 ```
 
@@ -541,5 +576,7 @@ Keep all public signatures in `src/Kafka/Consumer.hs` unchanged. Both single pol
 
 
 ## Revision history
+
+2026-12-28 — Record the measured choice of decoder and field reads, preserve the original checkout for replays and verify the downstream test target and package identity explicitly.
 
 2026-12-28 — The original check accepted a changed payload digest. The revised procedure verifies sealed trials and replays the comparison. It also separates historical and checkout costs and clarifies graceful close and runtime coverage.

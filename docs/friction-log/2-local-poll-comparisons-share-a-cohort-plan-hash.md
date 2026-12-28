@@ -6,13 +6,18 @@ generated:
   by: "codex-cli/gpt-6.3-astra"
   at: "2026-12-28T20:38:59Z"
 frictionId: FRIC-2
-status: logged
+status: "accepted"
 impact: detour
 kind: interface
 origin: "mori://shinzui/rdkafka-hs"
 affects: "mori://shinzui/kenshou"
 plan: "docs/plans/27-reduce-the-processor-cost-of-single-record-consumer-polls.md"
 workaround: "Replay the same run directories with --vary control. Verify the different executable and archive digests independently and reserve release comparisons for published cohorts."
+resolution: "Equal package plans are expected for these exploratory builds. Checking source and executable digests distinguishes them without changing the release policy."
+amended:
+  - by: "codex-cli/gpt-6.3-astra"
+    at: "2026-12-28T21:43:18Z"
+    change: "Document local replay and retain cohort comparisons for published builds."
 ---
 # Local poll comparisons share a cohort plan hash
 
