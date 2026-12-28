@@ -1,13 +1,16 @@
-module Kafka.ConsumerStateSupport (withStateFault, endStateFault, stateStat, triggerRebalance, triggerCooperative, stateLeakControl, commitObservation, withQueueTracking, queueEventStat, awaitQueuedRecord) where
+module Kafka.ConsumerStateSupport (withStateFault, endStateFault, stateStat, triggerRebalance, triggerCooperative, stateLeakControl, commitObservation, withQueueTracking, queueEventStat, awaitQueuedRecord, withRoutingTrace, routeCount, routeHistory, RouteCall (..)) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (bracket_)
 import Data.Text qualified as Text
-import Foreign.C.String (CString, withCString)
+import Foreign.C.String (CString, peekCString, withCString)
 import Foreign.C.Types (CInt (..))
-import Kafka.Types (TopicName (..))
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.Ptr (Ptr)
+import Foreign.Storable (peek)
+import Kafka.Types (PartitionId (..), TopicName (..))
 import System.Timeout (timeout)
-import Test.Tasty.HUnit (assertFailure)
+import Test.Tasty.HUnit (assertBool, assertFailure)
 
 foreign import ccall unsafe "rdkafka_hs_test_state_begin" begin :: CInt -> IO ()
 
@@ -61,3 +64,37 @@ awaitQueuedRecord refresh = timeout 10000000 loop >>= maybe (assertFailure "reco
       if count < 0
         then assertFailure "notification destination queue was not observed"
         else if count > 0 then pure () else threadDelay 1000 >> loop
+
+-- Consumers are numbered in creation order within the bracket. Snapshot the
+-- length from a callback, then inspect its slice on the asserting thread.
+data RouteCall = Action String | OnPartition String (TopicName, PartitionId)
+  deriving stock (Eq, Ord, Show)
+
+foreign import ccall unsafe "rdkafka_hs_route_begin" beginRoutes :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_route_end" endRoutes :: IO CInt
+
+foreign import ccall unsafe "rdkafka_hs_route_count" countRoutes :: CInt -> IO CInt
+
+foreign import ccall unsafe "rdkafka_hs_route_read" readRoute :: CInt -> CInt -> Ptr CString -> Ptr CInt -> IO CString
+
+withRoutingTrace :: Bool -> IO a -> IO a
+withRoutingTrace fault =
+  bracket_ (beginRoutes (if fault then 1 else 0)) $
+    endRoutes >>= assertBool "routing trace overflow, unmatched forward or unreleased queue" . (== 1)
+
+routeCount :: Int -> IO Int
+routeCount index = fromIntegral <$> countRoutes (fromIntegral index)
+
+routeHistory :: Int -> IO [RouteCall]
+routeHistory index = do
+  count <- routeCount index
+  assertBool "missing routing trace" (count >= 0)
+  alloca $ \topic -> alloca $ \partition ->
+    mapM (entry topic partition) [0 .. count - 1]
+  where
+    entry topic partition n = do
+      op <- readRoute (fromIntegral index) (fromIntegral n) topic partition >>= peekCString
+      name <- peek topic >>= peekCString
+      p <- peek partition
+      pure $ if null name then Action op else OnPartition op (TopicName (Text.pack name), PartitionId (fromIntegral p))

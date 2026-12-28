@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T23:31:03Z
       mode: "update"
       note: "Define checked routing and publication order, isolate partial lookup faults and specify reproducible assignment, handoff and stress tests."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-28T23:48:23Z
+      mode: "implement"
+      note: "Implement checked routing before assignment and verify ordering, failed lookups, handoffs and sustained delivery."
 ---
 
 # Route partition queues before rebalance assignment
@@ -38,7 +43,7 @@ A group member assigned eight populated partitions must read all eight. [BUG-3](
 
 ## Progress
 
-- [ ] The inherited callback fails an order check on both async strategies. The sync controls pass and the broker fixture counts every record by partition.
+- [x] 2026-12-28 — Both inherited async order tests failed. Each recorded native success, pause, eight forwards and resume. Both sync controls and all four 80-record drains passed. The traced baseline delivered 2,500 records on each partition for both strategies without a stall.
 - [ ] Both protocols route before assignment without automatic pause or resume. Failed routes still complete the native action and withhold membership and the success event.
 - [ ] Repeated assignments, group handoffs and explicit pause and resume preserve ordered delivery in both callback modes. The full async workload passes with and without debug logging.
 

@@ -220,7 +220,9 @@ static rd_kafka_consumer_group_metadata_t *own(rd_kafka_consumer_group_metadata_
   return ptr;
 }
 
+void rdkafka_hs_route_metadata(rd_kafka_t *, void *);
 rd_kafka_consumer_group_metadata_t *rd_kafka_consumer_group_metadata(rd_kafka_t *client) {
+  rdkafka_hs_route_metadata(client, __builtin_return_address(0));
   REAL(rd_kafka_consumer_group_metadata);
   pthread_mutex_lock(&lock); if (enabled) counts[11]++; pthread_mutex_unlock(&lock);
   if (current_mode() == 400) return NULL;

@@ -147,6 +147,8 @@ void rd_kafka_DeleteTopic_destroy(rd_kafka_DeleteTopic_t *topic) {
 }
 /* Share queue interception with callback lifetime fixtures, so each ordinary
  * native call still has exactly one interposer and one real dispatch. */
+void rdkafka_hs_route_created(rd_kafka_t *, rd_kafka_queue_t *);
+void rdkafka_hs_route_destroying(rd_kafka_queue_t *);
 void rdkafka_hs_callbacks_queue_created(rd_kafka_t *, rd_kafka_queue_t *);
 void rdkafka_hs_callbacks_queue_destroying(rd_kafka_queue_t *);
 
@@ -155,6 +157,7 @@ rd_kafka_queue_t *rd_kafka_queue_new(rd_kafka_t *client) {
   rd_kafka_queue_t *result = real(client);
   if (APPLICATION_CALL) {
     acquired(result, QUEUE);
+    rdkafka_hs_route_created(client, result);
     rdkafka_hs_callbacks_queue_created(client, result);
   } return result;
 }
@@ -162,6 +165,7 @@ void rd_kafka_queue_destroy(rd_kafka_queue_t *queue) {
   REAL(rd_kafka_queue_destroy);
   if (APPLICATION_CALL) {
     released(queue, QUEUE);
+    rdkafka_hs_route_destroying(queue);
     rdkafka_hs_callbacks_queue_destroying(queue);
   } real(queue);
 }

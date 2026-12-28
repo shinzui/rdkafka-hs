@@ -85,13 +85,20 @@ rd_kafka_resp_err_t rd_kafka_subscription(rd_kafka_t *client, rd_kafka_topic_par
   if(result==RD_KAFKA_RESP_ERR_NO_ERROR && application(__builtin_return_address(0))) observe(*list,2);
   return result;
 }
+int rdkafka_hs_route_lookup(rd_kafka_t *, const char *, int);
+void rdkafka_hs_route_acquired(rd_kafka_t *, rd_kafka_queue_t *, const char *, int);
 rd_kafka_queue_t *rd_kafka_queue_get_partition(rd_kafka_t *client, const char *topic, int32_t partition) {
   REAL(rd_kafka_queue_get_partition);
   pthread_mutex_lock(&list_lock);
   int selected = tracking && fault == 8 && application(__builtin_return_address(0));
   if (selected) queue_attempts++;
   pthread_mutex_unlock(&list_lock);
-  return selected ? NULL : real(client, topic, partition);
+  if (selected) return NULL;
+  if (!application(__builtin_return_address(0))) return real(client, topic, partition);
+  if (rdkafka_hs_route_lookup(client, topic, partition)) return NULL;
+  rd_kafka_queue_t *queue = real(client, topic, partition);
+  rdkafka_hs_route_acquired(client, queue, topic, partition);
+  return queue;
 }
 rd_kafka_resp_err_t rd_kafka_position(rd_kafka_t *client, rd_kafka_topic_partition_list_t *list) {
   REAL(rd_kafka_position);

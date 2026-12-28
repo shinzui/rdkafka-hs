@@ -189,6 +189,7 @@ test-suite rdkafka-hs-integration
     Kafka.FixtureSupport
     Kafka.FixtureSupportTest
     Kafka.Integration.AssignOnlyTest
+    Kafka.Integration.AssignmentRoutingTest
     Kafka.Integration.AttributedErrorTest
     Kafka.Integration.AuthenticationTest
     Kafka.Integration.BatchReadyTest

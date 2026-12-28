@@ -15,6 +15,7 @@ import GHC.IO.Encoding (getForeignEncoding, latin1, setForeignEncoding)
 import Kafka.CallbackTestSupport (runChildProbe)
 import Kafka.Consumer
 import Kafka.ConsumerStateSupport
+import Kafka.Integration.AssignmentRoutingTest qualified as AssignmentRoutingTest
 import Kafka.Integration.BatchReadyTest qualified as BatchReadyTest
 import Kafka.Integration.ConfigStringContractTest qualified as ConfigStringContractTest
 import Kafka.Integration.ConsumerCommitContractTest qualified as ConsumerCommitContractTest
@@ -259,6 +260,7 @@ tests testEnv =
              | milliseconds <- [0, 100]
              ],
       rebalanceErrorTests testEnv,
+      AssignmentRoutingTest.tests testEnv,
       ConsumerStateContractTest.tests testEnv,
       ConsumerCommitContractTest.tests testEnv,
       DiagnosticContractTest.tests testEnv,
