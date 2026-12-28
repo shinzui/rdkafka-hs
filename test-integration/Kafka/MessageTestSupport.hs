@@ -1,4 +1,4 @@
-module Kafka.MessageTestSupport (PollStat (..), queuedRecords, beginPollProbe, observePoll, openGate, pollStat, awaitStat, withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
+module Kafka.MessageTestSupport (ScheduleStat (..), withScheduleTracking, withIdleConsumer, scheduleStat, PollStat (..), queuedRecords, beginPollProbe, observePoll, openGate, pollStat, awaitStat, withMessageFault, messageStat, awaitMessageBoundary, releaseMessageBoundary, balanced, withFatalConsumer, FatalProbe (..), checkFatalProbe, injectFatal) where
 
 import Control.Concurrent (runInBoundThread, threadDelay)
 import Control.Exception (bracket, bracket_, onException)
@@ -103,3 +103,26 @@ awaitStat key target = do
 
 -- Borrow only on the live, assigned client, before any destroyer starts.
 foreign import ccall safe "rdkafka_hs_test_poll_queued" queuedRecords :: IO CInt
+
+-- Must match enum schedule_stat in message_ownership.c. Background entries
+-- exclude bound workers, while callback totals include the pre-batch poll.
+data ScheduleStat = Background | CallbackIn | CallbackOut | BatchIn | BatchOut | NonzeroCallback | Conflicts
+  deriving stock (Enum, Show)
+
+foreign import ccall unsafe "rdkafka_hs_test_schedule" trackSchedule :: CInt -> IO ()
+
+foreign import ccall unsafe "rdkafka_hs_test_schedule_stat" scheduleCounter :: CInt -> IO CInt
+
+-- Scope 1 observes every application poll in a single-consumer child.
+withScheduleTracking :: IO a -> IO a
+withScheduleTracking = bracket_ (trackSchedule 1) (trackSchedule 0)
+
+-- Scope 2 borrows only the next consumer, ending before its cleanup.
+withIdleConsumer :: IO KafkaConsumer -> (KafkaConsumer -> IO ()) -> (KafkaConsumer -> IO a) -> IO a
+withIdleConsumer acquire release =
+  bracket
+    (trackSchedule 2 >> (acquire `onException` trackSchedule 0))
+    (\consumer -> trackSchedule 0 >> release consumer)
+
+scheduleStat :: ScheduleStat -> IO Int
+scheduleStat key = fromIntegral <$> scheduleCounter (fromIntegral (fromEnum key))

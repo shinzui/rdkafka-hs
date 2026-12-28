@@ -44,6 +44,66 @@ static rd_kafka_t *poll_client;
 static rd_kafka_queue_t *poll_queue;
 static _Thread_local int worker;
 
+/* ScheduleStat observes both threads. Watch only the idle fixture's consumer
+ * in the shared process. In a single-consumer child keep observing even after
+ * poll_client is cleared so a late call fails before touching the handle. */
+enum schedule_stat {
+  BACKGROUND, CALLBACK_IN, CALLBACK_OUT, BATCH_IN, BATCH_OUT,
+  NONZERO_CALLBACK, CONFLICTS, SCHEDULE_STATS
+};
+enum schedule_scope { OFF, CHILD, IDLE };
+static int schedule[SCHEDULE_STATS];
+static enum schedule_scope watch_schedule;
+static rd_kafka_t *idle_client;
+
+void rdkafka_hs_test_schedule(int scope) {
+  pthread_mutex_lock(&lock);
+  if (scope) memset(schedule, 0, sizeof schedule);
+  idle_client = NULL;
+  watch_schedule = scope;
+  pthread_mutex_unlock(&lock);
+}
+
+int rdkafka_hs_test_schedule_stat(int index) {
+  pthread_mutex_lock(&lock);
+  int result = schedule[index];
+  pthread_mutex_unlock(&lock);
+  return result;
+}
+
+static int callbacks_active(void) {
+  return schedule[CALLBACK_IN] != schedule[CALLBACK_OUT];
+}
+
+static int schedule_enter(rd_kafka_t *client, int timeout) {
+  pthread_mutex_lock(&lock);
+  int watching = watch_schedule == CHILD ||
+      (watch_schedule == IDLE && client && client == idle_client);
+  if (watching) {
+    if (polls[QUEUE_RELEASE] || polls[CLIENT_RELEASE]) {
+      fprintf(stderr, "application poll after release\n");
+      abort();
+    }
+    if (!client) {
+      schedule[BATCH_IN]++;
+      if (callbacks_active()) schedule[CONFLICTS]++;
+    } else {
+      schedule[CALLBACK_IN]++;
+      if (!worker) schedule[BACKGROUND]++;
+      if (timeout) schedule[NONZERO_CALLBACK]++;
+      if (schedule[BATCH_IN] != schedule[BATCH_OUT]) schedule[CONFLICTS]++;
+    }
+  }
+  pthread_mutex_unlock(&lock);
+  return watching;
+}
+
+static void schedule_exit(enum schedule_stat kind) {
+  pthread_mutex_lock(&lock);
+  schedule[kind]++;
+  pthread_mutex_unlock(&lock);
+}
+
 void rdkafka_hs_test_poll_begin(int trap) {
   pthread_mutex_lock(&lock);
   capture_poll = 1;
@@ -83,6 +143,7 @@ int rdkafka_hs_test_poll_queued(void) {
 void rdkafka_hs_poll_releasing(rd_kafka_t *client, rd_kafka_queue_t *queue) {
   pthread_mutex_lock(&lock);
   if ((client && client == poll_client) || (queue && queue == poll_queue)) {
+    if (watch_schedule && callbacks_active()) schedule[CONFLICTS]++;
     if (polls[ACTIVE] || polls[OUTSTANDING] || (client && poll_queue)) polls[OVERLAP]++;
     polls[client ? CLIENT_RELEASE : QUEUE_RELEASE]++;
     /* The pre-fix control holds the destructor until the worker has returned. */
@@ -133,6 +194,7 @@ void rdkafka_hs_fatal_client_created(rd_kafka_type_t type, rd_kafka_t *client) {
   if (type != RD_KAFKA_CONSUMER || !client) return;
   pthread_mutex_lock(&lock);
   if (capture_poll) { poll_client = client; capture_poll = 0; }
+  if (watch_schedule == IDLE && !idle_client) idle_client = client;
   if (capture_consumer) {
     fatal_client = client;
     capture_consumer = 0;
@@ -239,15 +301,15 @@ static long long now_ms(void) {
   return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
-                                    rd_kafka_message_t **output, size_t capacity) {
+static ssize_t consume_batch(rd_kafka_queue_t *queue, int timeout,
+                             rd_kafka_message_t **output, size_t capacity, int app) {
   REAL(rd_kafka_consume_batch_queue);
   pthread_mutex_lock(&lock);
-  int tracking = enabled && APPLICATION_CALL;
+  int tracking = enabled && app;
   int current = mode;
   if (tracking) stats[0]++;
   pthread_mutex_unlock(&lock);
-  int watch = worker && APPLICATION_CALL;
+  int watch = worker && app;
   if (watch) poll_enter(BATCH_READ, timeout);
   if (!tracking) {
     ssize_t result = real(queue, timeout, output, capacity);
@@ -290,6 +352,17 @@ ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
   return received;
 }
 
+ssize_t rd_kafka_consume_batch_queue(rd_kafka_queue_t *queue, int timeout,
+                                    rd_kafka_message_t **output, size_t capacity) {
+  int app = APPLICATION_CALL;
+  int watching = app && schedule_enter(NULL, timeout);
+  ssize_t result = consume_batch(queue, timeout, output, capacity, app);
+  int saved = errno;
+  if (watching) schedule_exit(BATCH_OUT);
+  errno = saved;
+  return result;
+}
+
 static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queue) {
   pthread_mutex_lock(&lock);
   int selected = (queue ? mode >= 10 && mode <= 12 : mode >= 13 && mode <= 19) || (mode >= 21 && mode <= 26);
@@ -321,9 +394,11 @@ static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queu
 rd_kafka_message_t *rd_kafka_consumer_poll(rd_kafka_t *client, int timeout) {
   REAL(rd_kafka_consumer_poll);
   int app = APPLICATION_CALL;
+  int watching = app && schedule_enter(client, timeout);
   if (worker && app) poll_enter(CLIENT_READ, timeout);
   rd_kafka_message_t *message = real(client, timeout);
   int saved = errno;
+  if (watching) schedule_exit(CALLBACK_OUT);
   if (worker && app) poll_exit(message != NULL);
   single(message, app, 0);
   errno = worker == -2 && app && !message ? EINTR : saved;

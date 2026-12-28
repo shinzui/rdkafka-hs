@@ -72,6 +72,10 @@ Restored run 2        3999      2.041           2.119      3.216
 Restored run 3        3999      2.242           2.440      3.594
 ```
 
+All six `batch-ready` cases passed in a clean build. The idle consumer received an assignment without an application poll and made nine zero-time polls in 1,001.747 ms. A worker blocked behind the held assignment before either native read, then served one callback poll and delivered the record. In the reverse case no background poll entered during 250 ms of suspended copying. All three messages were released once and polling resumed. Both probes recorded zero overlap.
+
+Destruction closed admission while the callback ran and released neither handle until it returned. The queue and then the client were released once each with no callback poll active and no further poll in 250 ms. During the group join the first member read 134 full batches before revoking all four partitions. It received partitions 0 and 1, the second received 2 and 3, and full reads continued on the first.
+
 ## Context and Orientation
 
 A Kafka partition is an ordered stream of records. A consumer group assigns partitions to members and redistributes them in a rebalance. In the default asynchronous mode, the native library routes records to a separate message queue. A background thread polls the consumer queue for events such as assignment and revocation. [ADR-22](../adr/async-consumers-require-a-threaded-runtime.md) requires a threaded runtime for this mode. Synchronous consumers serve callbacks in application calls, preserve copied results under [ADR-25](../adr/manual-sync-callback-polling-preserves-records.md) and reject batch polling.

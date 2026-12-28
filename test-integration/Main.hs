@@ -9,6 +9,7 @@ import Kafka.FixtureSupportTest qualified as FixtureSupportTest
 import Kafka.Integration.AssignOnlyTest qualified as AssignOnlyTest
 import Kafka.Integration.AttributedErrorTest qualified as AttributedErrorTest
 import Kafka.Integration.AuthenticationTest qualified as AuthenticationTest
+import Kafka.Integration.BatchReadyTest qualified as BatchReadyTest
 import Kafka.Integration.BatchTest qualified as BatchTest
 import Kafka.Integration.BrokerFailureTest qualified as BrokerFailureTest
 import Kafka.Integration.CallbackLifetimeTest qualified as CallbackLifetimeTest
@@ -46,6 +47,7 @@ main = do
 dispatch :: IO ()
 dispatch =
   getArgs >>= \case
+    ["--batch-ready-probe", scenario] -> BatchReadyTest.runBatchReadyProbe scenario
     ["--destroy-poll-probe", label, scenario] -> DestroyTest.runPollProbe label scenario
     ["--producer-callback-probe", mode] -> ProducerRegressionTest.runCallbackProbe mode
     ["--lifetime-callback-probe", kind, label] -> CallbackLifetimeTest.runThrowingProbe kind label
