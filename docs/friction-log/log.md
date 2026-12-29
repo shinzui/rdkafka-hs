@@ -1,5 +1,11 @@
 # Bundle Update Log
 
+## 2026-12-29
+
+* **Update**: FRIC-5 accepted: The disposable checkout passed identity validation and resolved the same commit and archive as the library checks.
+
+* **Addition**: FRIC-5 records detour interface friction with mori://shinzui/kenshou: Cohort validation rejects local Git source URLs
+
 ## 2026-12-28
 
 * **Update**: FRIC-4 resolved: Keep the complete control and preserve the two-minute limit for compiled faults.

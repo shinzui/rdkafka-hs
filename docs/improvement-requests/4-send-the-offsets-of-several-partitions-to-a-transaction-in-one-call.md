@@ -5,7 +5,7 @@ description: Add a transaction function that takes the offsets of several partit
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T01:14:31Z"
-timestamp: 2026-12-27T23:05:34Z
+timestamp: 2026-12-29T01:31:31Z
 requestId: IR-4
 status: proposed
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/3-verify-producer-delivery-and-transaction-contracts
@@ -40,6 +40,34 @@ reviews:
 
 [ExecPlan 24 — Send offsets for multiple partitions in one transaction call](../plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md) tracks this request.
 
+## Local candidate verification
+
+On 2026-12-29 UTC, library commit `5643803a2aed90688a08e5e2076ac20aa46f8851`
+passed the two-partition abort and commit checks in both callback modes.
+Its development archive still declares 1.1.0.1. Its SHA-256 is
+`f2ee3f44fa45c2050e45d662bbbcdedee2c2c31f0c700f6c9e61f487db050653`.
+The existing Hackage release with that version predates this API.
+
+The worker in `mori://shinzui/rdkafka-hs-kenshou` at
+`c71f1769d01d3f653d5754a4be3e6efda20655b0` (revision and run URIs pending)
+used a disposable local Git pin with `+transaction-offset-list`.
+The resolved Git source and the cohort identity matched the candidate.
+The worker archive matched the tested source distribution byte for byte. The build used GHC 9.12.4 and librdkafka 2.15.0. The shared
+client surface matched all 539 comparison signatures.
+
+In the worker checkout, run
+`runs/consume-transform-produce-exactly-once.66bW17/01a2bf6b-bfd7-72ad-8468-c4fd47265396`
+passed on private Redpanda with 70 records per batch and no kills. Both
+readers counted exactly 2,000 committed outputs for 2,000 inputs. All four
+lags were zero. The worker reported no problems and 29 commits, including
+transactions 8, 15 and 22 with two partitions and one offset call each.
+The legacy two-call control reproduced Redpanda's rejection and passed
+on Apache Kafka.
+
+AC-4 remains open. Repeat the proof with a reachable candidate and then
+the published package after checking the tag and archive against the exact
+versioned build.
+
 ## Reproduction and impact
 
 The transaction scenarios of
@@ -49,7 +77,7 @@ librdkafka 2.15.0. The worker polls a batch, begins a transaction, produces one
 output record for each input record, sends the offsets it read into the same
 transaction, and commits.
 
-`src/Kafka/Transaction.hs` offers one function for the offsets,
+In that release, `src/Kafka/Transaction.hs` offered one function for the offsets,
 `commitOffsetMessageTransaction`. It builds a list of one partition from one
 `ConsumerRecord` and passes it to `rd_kafka_send_offsets_to_transaction`. The native
 call takes a list of any length. A batch that holds records of two partitions

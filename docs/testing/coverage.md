@@ -59,6 +59,13 @@ Seek/rewind regressions run in the `seek-partitions` group in both callback mode
 
 Transaction ownership uses the `transaction-errors` group and `cbits/transaction_ownership.c`. Returned native errors are counted separately from background allocations. The explicit control repeats the inherited three-call decode-without-destroy sequence on one nontransactional producer and verifies three outstanding objects before fixture cleanup; the repaired loop balances all 300 calls. Native flag fixtures allocate native objects and call the library's diagnostic setters without copying its opaque layout. Real broker cases cover fencing, abort-required delivery rejection and source/output atomicity in both modes.
 
+The partition list cases capture the native list length, both topic and partition
+keys and both 64-bit next offsets. They check unchanged ordering, invalid input
+before allocation, native flags and cancellation, plus assignment changes before
+and during a send. In both callback modes, the broker cases check both group
+positions after abort and commit and count output through partition EOF under
+both isolation levels. See [Plan 24](../plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md).
+
 Run `just test-mutations transaction` to require a passing transaction control and thirteen compiled mutations covering error disposal, flag classification, group metadata, both send races, the post-send assignment check and the source next-offset convention. [Acceptance evidence](transaction-evidence.json) and [native diagnostics](transaction-native-diagnostics.json) record the candidate, actual native library and commands. Run normal tests after the coverage command's preliminary default-directory build has finished; two concurrent Cabal builds must use distinct build directories.
 
 Remaining public data laws live in `Kafka.PublicPropertiesSpec` and `Kafka.Integration.ConsumerPropertyTest`. The consumer registration property uses real constructor log callbacks, and a native observer checks generated source next-offset fields across the representable signed 64-bit domain. Subscription maps now prefer later values by the user's explicit choice, while topic sets still accumulate; both consumer modes verify the resulting native reset policy. `just test-mutations public` catches eight generated semantic faults and replays their minimized tokens. [The focused M1 record](public-properties-evidence.json) distinguishes these property/HPC checks from the final full-candidate coverage gate.

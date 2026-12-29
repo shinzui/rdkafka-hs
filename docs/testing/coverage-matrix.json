@@ -2001,6 +2001,14 @@
     ],
     "Kafka.Transaction": [
       {
+        "symbol": "Kafka.Internal.ConsumerBatch.TransactionRecord",
+        "members": []
+      },
+      {
+        "symbol": "Kafka.Internal.ConsumerBatch.transactionRecord",
+        "members": []
+      },
+      {
         "symbol": "Kafka.Transaction.TxError",
         "members": []
       },
@@ -2017,7 +2025,15 @@
         "members": []
       },
       {
+        "symbol": "Kafka.Transaction.commitPartitionsOffsetsTransaction",
+        "members": []
+      },
+      {
         "symbol": "Kafka.Transaction.commitTransaction",
+        "members": []
+      },
+      {
+        "symbol": "Kafka.Transaction.commitTransactionRecordOffset",
         "members": []
       },
       {
@@ -2038,6 +2054,10 @@
       },
       {
         "symbol": "Kafka.Transaction.kafkaErrorTxnRequiresAbort",
+        "members": []
+      },
+      {
+        "symbol": "Kafka.Transaction.pollTransactionBatch",
         "members": []
       }
     ],
@@ -2731,13 +2751,19 @@
         "rdkafka-hs-integration.transaction-errors.begin cancellation at decoder stage 20 releases once",
         "rdkafka-hs-integration.transaction-errors.abort cancellation at decoder stage 20 releases once",
         "rdkafka-hs-integration.transaction-errors.async commit publishes output and source next offset atomically; abort publishes neither",
-        "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither"
+        "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither",
+        "rdkafka-hs-integration.transaction-errors.partition list.preserves real not-configured error",
+        "rdkafka-hs-integration.transaction-errors.partition list.decoder exception releases all owners",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 20",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 21",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 22",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 23"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8289,10 +8315,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8338,13 +8364,157 @@
         "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 22 releases once",
         "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 23 releases once",
         "rdkafka-hs-integration.transaction-errors.async commit publishes output and source next offset atomically; abort publishes neither",
-        "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither"
+        "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.range",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.cooperative-sticky",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.plain send race",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.missing capture",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.replay after recreating a plain reader"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "evidence_configuration": {
+        "ghc": "9.12.4",
+        "native": "(\"2.15.0\",34537727)",
+        "broker": [
+          {
+            "node_id": 0,
+            "version": "v26.2.1 - 8cd781be99c737c7d147d9dc239a0bbdd591a4d8"
+          }
+        ],
+        "fixture": {
+          "RDKAFKA_TEST_BROKER": "127.0.0.1:39092",
+          "RDKAFKA_TEST_ADMIN": null,
+          "RDKAFKA_TEST_RPK": null,
+          "RDKAFKA_TEST_UNKNOWN_TOPIC_CONFIG_POLICY": null
+        }
+      }
+    },
+    {
+      "id": "API-Kafka-Transaction-commitPartitionsOffsetsTransaction",
+      "symbols": [
+        "Kafka.Transaction.commitPartitionsOffsetsTransaction"
+      ],
+      "owner": 12,
+      "behavior": "Stage explicit next positions under one read membership in one native call",
+      "inputs": "Two partition positions, a malformed second key, stale assignment before or during send, real and simulated native errors, decoder exception and cancellation",
+      "expected": "One ordered list with unchanged 64-bit offsets. Commit advances both positions and publishes each output once. Abort advances neither. Reject invalid keys before allocation and require abort on stale membership.",
+      "modes": "Manual, synchronous and asynchronous group readers",
+      "ownership": "Release the list, live or reconstructed metadata and any returned error once, including cancellation at each decoder boundary",
+      "tests": [
+        "rdkafka-hs-integration.transaction-errors.partition list.rejects embedded NUL before allocation",
+        "rdkafka-hs-integration.transaction-errors.partition list.rejects oversized partition before allocation",
+        "rdkafka-hs-integration.transaction-errors.partition list.preserves real not-configured error",
+        "rdkafka-hs-integration.transaction-errors.partition list.NULL return remains success",
+        "rdkafka-hs-integration.transaction-errors.partition list.decoder exception releases all owners",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 0",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 1",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 2",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 3",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 4",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 5",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 6",
+        "rdkafka-hs-integration.transaction-errors.partition list.copies native flags 7",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 20",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 21",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 22",
+        "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 23",
+        "rdkafka-hs-integration.transaction-errors.sync stages two partition positions once and commits or aborts all output",
+        "rdkafka-hs-integration.transaction-errors.async stages two partition positions once and commits or aborts all output",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.range",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.cooperative-sticky",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.partition list sent during handoff requires abort"
+      ],
+      "status": "tested",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "evidence_configuration": {
+        "ghc": "9.12.4",
+        "native": "(\"2.15.0\",34537727)",
+        "broker": [
+          {
+            "node_id": 0,
+            "version": "v26.2.1 - 8cd781be99c737c7d147d9dc239a0bbdd591a4d8"
+          }
+        ],
+        "fixture": {
+          "RDKAFKA_TEST_BROKER": "127.0.0.1:39092",
+          "RDKAFKA_TEST_ADMIN": null,
+          "RDKAFKA_TEST_RPK": null,
+          "RDKAFKA_TEST_UNKNOWN_TOPIC_CONFIG_POLICY": null
+        }
+      }
+    },
+    {
+      "id": "API-Kafka-Transaction-pollTransactionBatch",
+      "symbols": [
+        "Kafka.Internal.ConsumerBatch.TransactionRecord",
+        "Kafka.Internal.ConsumerBatch.transactionRecord",
+        "Kafka.Transaction.pollTransactionBatch"
+      ],
+      "owner": 12,
+      "behavior": "Bind an opaque batch record to its reader and expose the original consumer record",
+      "inputs": "Async subscription, manual assignment, mixed native results, copy exception and replay after rewind",
+      "expected": "Preserve records and errors in poll order. Reject manual polling without consuming input. Rewind and replay only uncommitted positions.",
+      "modes": "Asynchronous group readers and manual rejection",
+      "ownership": "Retain copied read membership with the records and release the native messages on all exits",
+      "tests": [
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.manual poll rejected before consumption",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.mixed errors and decoder exceptions",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.retry across handoff and mixed APIs",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.replay after rewinding a wrapped reader"
+      ],
+      "status": "tested",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "evidence_configuration": {
+        "ghc": "9.12.4",
+        "native": "(\"2.15.0\",34537727)",
+        "broker": [
+          {
+            "node_id": 0,
+            "version": "v26.2.1 - 8cd781be99c737c7d147d9dc239a0bbdd591a4d8"
+          }
+        ],
+        "fixture": {
+          "RDKAFKA_TEST_BROKER": "127.0.0.1:39092",
+          "RDKAFKA_TEST_ADMIN": null,
+          "RDKAFKA_TEST_RPK": null,
+          "RDKAFKA_TEST_UNKNOWN_TOPIC_CONFIG_POLICY": null
+        }
+      }
+    },
+    {
+      "id": "API-Kafka-Transaction-commitTransactionRecordOffset",
+      "symbols": [
+        "Kafka.Transaction.commitTransactionRecordOffset"
+      ],
+      "owner": 12,
+      "behavior": "Stage the next offset of a wrapped record using its original reader and assignment",
+      "inputs": "Stable retry, other reader, missing capture, handoff before and during send, static and dynamic membership, cancellation",
+      "expected": "Use the saved membership, preserve native failures and require abort if the assignment changes even during a successful send",
+      "modes": "Asynchronous group subscription",
+      "ownership": "Scope reconstructed metadata, the singleton list and any returned error to the send",
+      "tests": [
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.retry stable",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.retry across handoff and mixed APIs",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.missing capture",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.dynamic grüppe",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.static grüppe",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.wrapped send race",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.successful native send still requires abort after handoff",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.replay after rewinding a wrapped reader",
+        "rdkafka-hs-integration.transaction-errors.subscribed offset cancellation during decoding releases all owners"
+      ],
+      "status": "tested",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8396,10 +8566,10 @@
         "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8450,10 +8620,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8504,10 +8674,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8558,10 +8728,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8612,10 +8782,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -10139,13 +10309,19 @@
         "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 20 releases once",
         "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 21 releases once",
         "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 22 releases once",
-        "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 23 releases once"
+        "rdkafka-hs-integration.transaction-errors.offset cancellation at decoder stage 23 releases once",
+        "rdkafka-hs-integration.transaction-errors.sync stages two partition positions once and commits or aborts all output",
+        "rdkafka-hs-integration.transaction-errors.async stages two partition positions once and commits or aborts all output",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.metadata control detects a retained owner",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.missing capture",
+        "rdkafka-hs-integration.transaction-errors.rebalance-fence.mixed errors and decoder exceptions",
+        "rdkafka-hs-integration.transaction-errors.subscribed offset cancellation during decoding releases all owners"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261024T141053Z-transaction-39758-0/results.json",
+      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "c753f108d8b13283afc94a378364786906befa13cd22df5d18768542f7b28d68",
-      "evidence_revision": "955300f0647eb284c301189ad79b238da8cc3a78",
+      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
+      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -14348,6 +14524,13 @@
       "source": "src/Kafka/Internal/Setup.hs",
       "source_sha256": "4e409463665d30595d3460dd4ff2a9a422721d194f12fc53f4dbb80792167ec4",
       "evidence": "docs/plans/25-make-consumer-destruction-safe-during-record-polls.md#outcomes--retrospective"
+    },
+    "Kafka.Transaction:126:BinBox GuardBinBox False": {
+      "status": "unreachable",
+      "rationale": "Prelude.otherwise is always True. Invalid keys return at the preceding guard. The measured suite entered the valid-list body 22 times.",
+      "source": "src/Kafka/Transaction.hs",
+      "source_sha256": "699b683d1d28ab0e3203cf8cbd817b07242a301f946f03a3fabd36caf08163f4",
+      "evidence": "dist-coverage/reports/ticks.txt"
     }
   }
 }

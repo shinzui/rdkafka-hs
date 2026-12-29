@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-29
+* **Update**: Record IR-4 local candidate and mixed commits on Redpanda. Published release verification remains open.
+
 ## 2026-12-28
 
 * **Update**: Linked IR-7 to ExecPlan 27 for single-record poll performance. The request remains proposed.

@@ -44,13 +44,17 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 ## Progress
 
 - [x] 2026-12-29 UTC — All 72 focused tests passed on private Redpanda. Both callback modes sent positions 2 and 1 once. Abort left both unset, commit advanced both, and readers counted three committed and six total labels through EOF.
-- [ ] Invalid inputs, assignment changes, native errors and cancellation pass the regression checks alongside both existing record helpers. The public documentation explains when to use each API.
-- [ ] The candidate worker commits a mixed batch on Redpanda with one offset call and one visible output per input.
+- [x] 2026-12-29 UTC — All 90 focused cases, 13 mutation controls and the normal and instrumented suites passed. Verified the single-record link, example and recovery guidance in generated Haddock. The broader inventory failures are recorded below.
+- [x] 2026-12-29 UTC — The local candidate worker committed three mixed batches with one offset call each on private Redpanda. Both readers counted all 2,000 inputs exactly once with zero lag. Remote pin verification remains open.
 - [ ] The published tag matches the broker-tested commit and the worker repeats that proof with the released package.
 
 ## Surprises & Discoveries
 
 On 2026-12-28, [ExecPlan 21](21-fence-transactional-offset-sends-across-consumer-rebalances.md) landed in `5a423ad`. The binding now takes explicit group metadata. Looking up the latest membership for every send would reopen [BUG-1](../bug-reports/1-a-rebalance-during-an-open-transaction-commits-a-batch-twice.md), where two workers committed the same input after partitions changed hands.
+
+On 2026-12-29 UTC, the comparison client reported the second send as `RdKafkaRespErrFail` with abort required. Its native log and Redpanda's group log confirmed the same unknown broker error and rejection described in IR-4. The baseline now checks the two-call event, broker rejection and client-specific error.
+
+The separate background-rebalance scenario in `mori://shinzui/rdkafka-hs-kenshou`, run `runs/rebalance-during-transaction.FyjO8Q/01a2bf6b-39ff-7092-977d-3291fa50f22d` (run URI pending), timed out after 120 seconds with BUG-1 marked `not-reproduced`. The worker logged 226 recovery attempts after the stale membership rejection. Rewinding the same reader cannot reauthorize plain sends under Plan 21. The existing background check expects a duplicate, so a full transaction-check pass remains a separate issue.
 
 ## Decision Log
 
@@ -59,6 +63,26 @@ On 2026-12-27, choose explicit next positions, matching `commitPartitionsOffsets
 On 2026-12-28, treat a list of positions as `Plain`. It carries no evidence of which consumer assignment delivered the records. Share the existing authorization and recovery rules with the plain record helper. Keep the assignment-bearing record API unchanged.
 
 ## Outcomes & Retrospective
+
+The focused suite passed all 90 cases, including a simulated success after handoff and cancellation at all four decoder boundaries. The clean checkout and the extracted package each passed 78 unit and 859 integration tests on private Redpanda 26.2.1 with GHC 9.12.4 and librdkafka 2.15.0. The generated Haddock linked the helpers and showed the next-offset example and recovery rules. All 43 coverage tooling checks passed.
+
+Instrumented execution passed the same 937 primary tests plus four nonthreaded cases. The measured fingerprint is `7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b`. The only uncovered outcome on a changed line was the impossible false branch of `otherwise` at line 126 in `src/Kafka/Transaction.hs`. The unchanged missing-metadata fallback at line 162 was also unforced in this run. A separate mode 400 probe on a disposable extraction verified abort required, one released list and zero sends. The patch and log are `manual-missing.patch` and `missing-live` in the proof directory below. This probe adds no coverage ticks to the measured run.
+
+The inventory command `python3 scripts/check-coverage.py --allow-open` exited 1 before and after the work. The original four unassigned Plan 21 exports and the new export are now covered. Only transaction rows were refreshed. The final check reported 172 stale evidence rows outside transactions (previously 181 total), 41 missing supplemental test references (21 broker and 20 authentication, unchanged), and 868 stale classification diagnostics in Kafka.Consumer and Kafka.Internal.RdKafka (previously 933). Both modules are unchanged here. Retain expanded qualification as a separate obligation. Documentation and friction validation passed. Mori warned about an older schema hash.
+
+Candidate `5643803a2aed90688a08e5e2076ac20aa46f8851` is an unpublished build with Cabal version 1.1.0.1. Its archive SHA-256 is `f2ee3f44fa45c2050e45d662bbbcdedee2c2c31f0c700f6c9e61f487db050653`. The unchanged transaction control passed and all 13 compiled transaction mutations failed their intended assertions. A scratch build of `mori://shinzui/kafka-effectful` at `75b5676c58eee3f333d3438aac1fbef53672a6a6` (revision URI pending) resolved the extraction in all five declarations, built the examples and passed 44 tests.
+
+[IR-4](../improvement-requests/4-send-the-offsets-of-several-partitions-to-a-transaction-in-one-call.md) records the candidate run. Worker revision `c71f1769d01d3f653d5754a4be3e6efda20655b0` in `mori://shinzui/rdkafka-hs-kenshou` (revision URI pending) keeps the flag off for older clients. Only the disposable head cohort pointed to the candidate. The enabled worker, comparison and flag-off released builds each passed 230 examples. Check the remote pin once reachable. Version selection, publication and release verification remain separate. The existing v1.1.0.1 tag points to an earlier commit. The coverage matrix and guide ship in the source distribution, so prepare and revalidate a new archive after the evidence changes and version selection.
+
+[FRIC-5](../friction-log/5-cohort-validation-rejects-local-git-source-urls.md) was accepted. The cohort schema requires HTTPS. Use the same explicitly local alias `https://plan24.invalid/rdkafka-hs.git` in both disposable head descriptors and a process-scoped Git `insteadOf` rule to the local checkout. Verify the Git checkout revision, Cabal plan, cohort identity and archive digest independently.
+
+The local proof files are under `dist-compatibility/plan24-local/`. To replay the worker with an unpublished candidate in a disposable checkout, set `candidate_checkout` to a clean Git checkout of the tested revision. Use the saved `head.project` and `head.json` as the two cohort descriptors and export the following variables before running the worker commands. The mapping applies only to that shell.
+
+```bash
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="url.file://$candidate_checkout.insteadOf"
+export GIT_CONFIG_VALUE_0=https://plan24.invalid/rdkafka-hs.git
+```
 
 ## Context and Orientation
 
@@ -96,7 +120,7 @@ Preserve the source anchors for the transaction mutations in `scripts/test-mutat
 
 ### Milestone 3 — Prove a mixed transaction on the candidate worker
 
-Use `mori://shinzui/rdkafka-hs-kenshou` for all verification checkout paths below (file-level URIs pending). A cohort is a build with fixed dependency sources. The worker package is `mori://shinzui/rdkafka-hs-kenshou/packages/kenshou-rdkafka`. The worker in `kenshou-rdkafka/src/Kenshou/Suite/Rdkafka/Roles.hs` calls the record helper for each member of `last'`. Its `staged-*` event precedes error handling, so even an aborted attempt can produce that event.
+Use `mori://shinzui/rdkafka-hs-kenshou` for all verification checkout paths below (file-level URIs pending). A cohort is a build with fixed dependency sources. The worker package is `mori://shinzui/rdkafka-hs-kenshou/packages/kenshou-rdkafka`. Before this change the worker in `kenshou-rdkafka/src/Kenshou/Suite/Rdkafka/Roles.hs` called the record helper for each member of `last'`. Its `staged-*` event precedes error handling, so even an aborted attempt can produce that event.
 
 Keep the shared exports in `kenshou-rdkafka/src/Kenshou/Rdkafka/Client.hs` unchanged. Register a private `Kenshou.Rdkafka.Client.Offsets` module in the library of `kenshou-rdkafka/kenshou-rdkafka.cabal`. Put `Kenshou/Rdkafka/Client/Offsets.hs` under both existing source roots `kenshou-rdkafka/client-rdkafka` and `kenshou-rdkafka/client-hw`. Select the new import only in the rdkafka build with a manual, default-off `transaction-offset-list` flag and conditional compilation. The comparison client and older builds keep the loop. A version check alone cannot distinguish an unreleased commit from the previous release.
 
