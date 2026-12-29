@@ -16,6 +16,9 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ### Fixed
 
+- Async consumers now forward partition queues before eager or cooperative
+  assignment. This removes a pause and resume race that could leave an
+  assigned partition idle until the next rebalance.
 - Async transactional sends reject stale read membership with an
   abort-required error. After a rebalance following delivery, users of
   `commitOffsetMessageTransaction` must recreate the consumer in the same

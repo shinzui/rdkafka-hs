@@ -27,6 +27,11 @@ provenance:
       at: 2026-12-28T23:48:23Z
       mode: "implement"
       note: "Implement checked routing before assignment and verify ordering, failed lookups, handoffs and sustained delivery."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-29T00:54:36Z
+      mode: "implement"
+      note: "Verify queue release and assignment order, exercise group handoffs and record delivery evidence."
 ---
 
 # Route partition queues before rebalance assignment
@@ -44,12 +49,14 @@ A group member assigned eight populated partitions must read all eight. [BUG-3](
 ## Progress
 
 - [x] 2026-12-28 — Both inherited async order tests failed. Each recorded native success, pause, eight forwards and resume. Both sync controls and all four 80-record drains passed. The traced baseline delivered 2,500 records on each partition for both strategies without a stall.
-- [ ] Both protocols route before assignment without automatic pause or resume. Failed routes still complete the native action and withhold membership and the success event.
-- [ ] Repeated assignments, group handoffs and explicit pause and resume preserve ordered delivery in both callback modes. The full async workload passes with and without debug logging.
+- [x] 2026-12-29 — Both protocols route before assignment without automatic pause or resume. All ten initial routing cases passed, including both second-lookup faults. Moving forwarding after assignment in a disposable copy failed both async order tests while both sync controls passed.
+- [x] 2026-12-29 — All four handoffs passed, including verified commits, ordered delivery after return and explicit pause and resume. Eager and cooperative each passed 120 traced and one quiet async run.
 
 ## Surprises & Discoveries
 
 On 2026-12-28, the callback at `5a423ad` already checks each route and brackets the temporary queue. The manual helper discards the same lookup result. Moving the callback's immediate throw ahead of assignment would skip the required native action. Using the manual helper unchanged would instead publish success after a missing route.
+
+On 2026-12-29, both cooperative handoffs produced two empty additions on the first member. One followed revocation and another followed the rejoin. The first handoff assertion assumed only one. Check the empty addition immediately after revocation and validate the native calls for every callback separately.
 
 ## Decision Log
 
@@ -57,7 +64,15 @@ On 2026-12-27, use pre-assignment forwarding for both protocols. The report's ea
 
 On 2026-12-28, defer a routing failure until the checked assignment and its corresponding buffer update have run. A native error takes precedence because it determines whether the assignment changed. Keep the existing callback failure channel and the manual caller's tolerance of missing queues.
 
+On 2026-12-29, retain one subscription forwarding pass. In the eager async trace, partition 0 stopped before unassignment completed. Four partitions went to the first member, then all eight returned after the second member left. In the cooperative trace, partition 0 stopped before incremental unassignment completed, followed by two empty additions and the four returning partitions. Both traces showed one forward and release per returning partition before assignment. Partition 0 restarted at committed offset 20 in both cases. Manual replacement still needs its separate second pass. See [ADR-1](../adr/consumer-queue-and-teardown-ownership.md).
+
 ## Outcomes & Retrospective
+
+The private Redpanda broker at `127.0.0.1:39092` was already running. Cabal built and ran the integration suite directly. The routing trace checks each partition's lookup, forward and release in order, allowing different partitions to appear in any order. The missing second queue left two balanced forwards, all three native members, a contained State error and no metadata capture or success event on either strategy.
+
+The stress loop invoked a copy of the integration binary with a fresh fixture per run. The consumer code and stress workload stayed unchanged while the separate handoff tests were added. Each of the 242 strategy runs delivered 2,500 records on each of eight partitions with no replay or extra rebalance. These were serial trials on one broker. A separate build without the working tree's message-observer optimization passed the 33 routing and rebalance-error cases and one additional quiet run per strategy.
+
+All 78 unit tests and 839 integration tests passed. `just docs-check` passed with a warning about the existing Mori schema hash. Fourmolu and `git diff --check` passed.
 
 ## Context and Orientation
 

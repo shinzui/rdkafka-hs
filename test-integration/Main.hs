@@ -52,6 +52,7 @@ dispatch =
     ["--destroy-poll-probe", label, scenario] -> DestroyTest.runPollProbe label scenario
     ["--producer-callback-probe", mode] -> ProducerRegressionTest.runCallbackProbe mode
     ["--lifetime-callback-probe", kind, label] -> CallbackLifetimeTest.runThrowingProbe kind label
+    ["--assignment-route-probe", strategy] -> AssignmentRoutingTest.runRouteProbe strategy
     ["--rebalance-error-probe", protocol, operation, poll, failure] -> PublicConsumerContractTest.runRebalanceProbe protocol operation poll failure
     ["--metadata-cancellation-probe", kind] -> MetadataContractTest.runCancellationProbe kind
     ["--callback-lifetime-native-control"] -> CallbackLifetimeTest.runInvalidAccessControl

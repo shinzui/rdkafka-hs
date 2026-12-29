@@ -1,5 +1,9 @@
 # Bundle Update Log
 
+## 2026-12-29
+
+* **Update**: Document pre-assignment queue forwarding and routing failure handling in ADR-1.
+
 ## 2026-12-28
 
 * **Update**: Record the read membership and post-send check in ADR-28 and extend the shutdown and fatal poll rules in ADR-1 and ADR-6 to transactional batches.

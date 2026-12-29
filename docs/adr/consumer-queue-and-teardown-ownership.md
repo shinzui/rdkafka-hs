@@ -2,7 +2,7 @@
 type: Architecture Decision Record
 title: Consumer queue and teardown ownership
 description: Manual assignment shares subscription queue routing, and destroyConsumer synchronously stops polling, releases queue references and destroys the client without a graceful group close.
-timestamp: 2026-12-28T23:14:05Z
+timestamp: 2026-12-29T00:54:45Z
 generated:
   by: codex-cli/gpt-6-astra
   at: "2026-10-22T00:05:10Z"
@@ -61,6 +61,26 @@ stop requests and the `rd_kafka_assignment` request are served in order by that
 thread, the second forward follows the stop; records fetched in between wait on
 the partition queue, which librdkafka does not re-forward once the application
 has forwarded it, and move with the forward.
+
+[Plan 23](../plans/23-route-partition-queues-before-rebalance-assignment.md)
+routes each async subscription addition once, before eager or incremental
+assignment. The callback releases each temporary queue wrapper before the
+native assignment call. An application pause and resume during assignment
+can race fetch start and leave a partition idle. During group handoffs the
+previous unassignment waits for fetch stops before the next addition, so
+the callback needs only one pass. Sync subscribers read the consumer queue
+directly. An empty cooperative addition still requires a non-null native
+list and no forwarding.
+
+If a partition queue is missing, try the remaining queues and perform the
+required assignment with the full original list. A native failure takes
+precedence and leaves pending messages unchanged. On native success, clear
+pending messages for the whole eager replacement or only the cooperative
+additions, then report any routing error through the callback boundary.
+Publish [read membership](transactional-offsets-use-the-read-membership.md)
+and emit `RebalanceAssign` only after both steps succeed. Retire a consumer
+with a failed route outside the callback because its native assignment
+can include a partition whose records bypass the application queue.
 
 Lifetime state is a `ClientLifecycle` (`ClientOpen`, `ClientClosed`,
 `ClientDestroyed`) in an `MVar` on the internal `KafkaConf`. `closeConsumer`
