@@ -47,6 +47,7 @@ tests env =
       testCase "plain send race" $ race env Plain RealSend,
       testCase "wrapped send race" $ race env Wrapped RealSend,
       testCase "successful native send still requires abort after handoff" $ race env Wrapped SimulateSuccess,
+      testCase "partition list sent during handoff requires abort" $ pairRace env,
       testCase "single read stays fenced after fresh batch" $ single env "single" (\c -> C.pollMessage c limit >>= either throwIO pure),
       testCase "attributed read stays fenced after fresh batch" $ single env "attributed" (\c -> C.pollMessageAttributed c limit >>= either (throwIO . C.cmeError) pure),
       testCase "retry stable" $ retryStable env,
@@ -148,6 +149,9 @@ handoff env strategy = fixture env (Text.unpack strategy) strategy $ \source out
     produceTo producer output 0 "pending"
     withReader source props $ \second other -> do
       (retained, moved, _) <- awaitJoin old (reader, events) (second, other)
+      let pair = [C.TopicPartition source p (C.PartitionOffset 1) | p <- take 1 retained <> take 1 moved]
+      length pair @?= 2
+      rejected (T.commitPartitionsOffsetsTransaction producer reader pair limit)
       forM_ (retained <> moved) $ \p ->
         rejected (T.commitOffsetMessageTransaction producer reader (records M.! p) limit)
       T.abortTransaction producer limit >>= (@?= Nothing)
@@ -223,15 +227,26 @@ single env name readOne = fixture env name "range" $ \source _ props producer ->
 data SendMode = RealSend | SimulateSuccess deriving stock (Eq, Show)
 
 race :: TestEnv -> Path -> SendMode -> IO ()
-race env path mode = fixture env ("race-" <> show path <> show mode) "range" $ \source output props producer ->
+race env path mode = raceWith env (show path) mode $ \_ producer reader -> do
+  item <- one path reader
+  pure (stage producer reader item)
+
+pairRace :: TestEnv -> IO ()
+pairRace env = raceWith env "pair" SimulateSuccess $ \source producer reader -> do
+  _ <- initialBatch reader
+  let pair = [C.TopicPartition source p (C.PartitionOffset 1) | p <- [C.PartitionId 0, C.PartitionId 3]]
+  pure (T.commitPartitionsOffsetsTransaction producer reader pair limit <* checkSentPair pair)
+
+raceWith :: TestEnv -> String -> SendMode -> (C.TopicName -> P.KafkaProducer -> C.KafkaConsumer -> IO (IO (Maybe T.TxError))) -> IO ()
+raceWith env label mode prepare = fixture env ("race-" <> label <> show mode) "range" $ \source output props producer ->
   withTxFault 0 $ withReader source props $ \reader events -> do
-    item <- one path reader
+    send <- prepare source producer reader
     (_, original) <- assignment reader
     T.beginTransaction producer >>= (@?= Nothing)
     produceTo producer output 0 "pending"
     withLists 9 $ do
       done <- newEmptyMVar
-      _ <- forkFinally (stage producer reader item) (putMVar done)
+      _ <- forkFinally send (putMVar done)
       let finish = timeout 15000000 (readMVar done) >>= maybe (assertFailure "sender timed out") (either throwIO pure)
       flip finally (releaseLists >> void finish) $ do
         awaitList

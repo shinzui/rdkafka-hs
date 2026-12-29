@@ -26,6 +26,7 @@ tests :: TestEnv -> TestTree
 tests testEnv =
   testGroup "transaction-errors" $
     [ Fence.tests testEnv,
+      pairErrors testEnv,
       testCase "subscribed offset cancellation during decoding releases all owners" $
         withTopic testEnv "cancel-subscribed" 1 $ \topic ordinary -> do
           produceTo ordinary topic 0 "record"
@@ -200,6 +201,48 @@ cancelDuringDecode action = do
       Right _ -> assertFailure "pending decoder cancellation was not delivered"
     bounded (readMVar killed) >>= either throwIO pure
     balanced 1
+
+pairErrors :: TestEnv -> TestTree
+pairErrors env =
+  testGroup "partition list" $
+    [ testCase "rejects embedded NUL before allocation" $
+        invalid (second {C.tpTopicName = "other\0topic"}) "topic name contains NUL",
+      testCase "rejects oversized partition before allocation" $
+        invalid (second {C.tpPartition = C.PartitionId maxBound}) "partition is outside the C int range",
+      testCase "preserves real not-configured error" $
+        attempt 0 (>>= checkTx C.RdKafkaRespErrNotConfigured (False, False, False)),
+      testCase "NULL return remains success" $ attempt 201 (>>= noTxError),
+      testCase "decoder exception releases all owners" $ attempt 200 $ \send ->
+        try @SomeException send >>= assertBool "expected decoder exception" . isLeft
+    ]
+      <> [ testCase ("copies native flags " <> show bits) $ do
+             when (bits /= 0) requireNativeFlagDiagnostics
+             attempt (100 + bits) $ \send -> do
+               send >>= checkTx C.RdKafkaRespErrState (odd bits, odd (div bits 2), odd (div bits 4))
+               mapM txStat [2 .. 5] >>= (@?= [1, 1, 1, 1])
+         | bits <- [0 .. 7]
+         ]
+      <> [ testCase ("cancellation at decoder stage " <> show stage) $ attempt stage cancelDuringDecode
+         | stage <- [20 .. 23]
+         ]
+  where
+    first = C.TopicPartition "z-source" (C.PartitionId 7) (C.PartitionOffset 4294967297)
+    second = C.TopicPartition "a-source" (C.PartitionId 2) (C.PartitionOffset 0)
+    invalid bad reason = withClients env "invalid-pair" $ \producer reader -> withTxFault 0 $ withLists 0 $ do
+      T.commitPartitionsOffsetsTransaction producer reader [first, bad] (C.Timeout 1000) >>= \case
+        Nothing -> assertFailure "accepted invalid positions"
+        Just e -> do
+          T.getKafkaError e @?= C.KafkaBadSpecification reason
+          (T.kafkaErrorIsFatal e, T.kafkaErrorIsRetriable e, T.kafkaErrorTxnRequiresAbort e) @?= (False, False, False)
+      checkLists 0
+      sendCount >>= (@?= 0)
+      mapM txStat [6, 11, 16] >>= (@?= [0, 0, 0])
+    attempt mode check = withClients env ("pair-" <> show mode) $ \producer reader -> withTxFault mode $ withLists 0 $ do
+      check (T.commitPartitionsOffsetsTransaction producer reader [first, second] (C.Timeout 1000))
+      checkSentPair [first, second]
+      checkLists 1
+      mapM txStat [6, 7, 11, 16, 17, 18] >>= (@?= [1, 1, 1, 0, 0, 0])
+      balanced (if mode == 201 then 0 else 1)
 
 atomicPair :: TestEnv -> String -> C.CallbackPollMode -> IO ()
 atomicPair env label mode =
