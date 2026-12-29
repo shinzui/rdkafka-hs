@@ -7,6 +7,8 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ## [Unreleased]
 
+## [1.2.0.0] - 2026-12-28
+
 ### Added
 
 - `Kafka.Transaction.commitPartitionsOffsetsTransaction` stages explicit next

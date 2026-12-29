@@ -18,7 +18,7 @@ instead of being silently swallowed in the default callback poll mode. See
 Add the Hackage package to each component's `build-depends`:
 
 ```cabal
-build-depends: rdkafka-hs >=1.1 && <1.2
+build-depends: rdkafka-hs >=1.2 && <1.3
 ```
 
 To depend on a release tag instead, add this fallback to `cabal.project`:
@@ -27,7 +27,7 @@ To depend on a release tag instead, add this fallback to `cabal.project`:
 source-repository-package
   type: git
   location: https://github.com/shinzui/rdkafka-hs.git
-  tag: v1.1.0.1
+  tag: v1.2.0.0
 ```
 
 The modules are `Kafka.Consumer`, `Kafka.Producer`, `Kafka.Metadata`,
@@ -42,7 +42,7 @@ suites and benchmarks), replace the dependency and its bounds; keeping
 
 ```diff
 -    hw-kafka-client >=5.3 && <6,
-+    rdkafka-hs >=1.1 && <1.2,
++    rdkafka-hs >=1.2 && <1.3,
 ```
 
 Imports do not change: the `Kafka.*` module namespace, type names and record
