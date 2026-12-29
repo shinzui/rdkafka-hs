@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+* **Update**: Extend ADR-28 to explicit next positions staged together under one read membership.
+
+
 * **Update**: Document pre-assignment queue forwarding and routing failure handling in ADR-1.
 
 ## 2026-12-28

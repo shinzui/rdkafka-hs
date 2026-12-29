@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-28T23:31:39Z
       mode: "update"
       note: "Share the existing fenced sender, specify atomicity and ownership checks, and separate candidate worker evidence from published release verification."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-29T01:22:48Z
+      mode: "implement"
+      note: "Implement the fenced list sender and verify native ownership, broker effects and candidate worker behavior."
 ---
 
 # Send offsets for multiple partitions in one transaction call
@@ -38,7 +43,7 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 ## Progress
 
-- [ ] One native call stages both next positions. Commit and abort have the expected effects on positions and output in both callback modes.
+- [x] 2026-12-29 UTC — All 72 focused tests passed on private Redpanda. Both callback modes sent positions 2 and 1 once. Abort left both unset, commit advanced both, and readers counted three committed and six total labels through EOF.
 - [ ] Invalid inputs, assignment changes, native errors and cancellation pass the regression checks alongside both existing record helpers. The public documentation explains when to use each API.
 - [ ] The candidate worker commits a mixed batch on Redpanda with one offset call and one visible output per input.
 - [ ] The published tag matches the broker-tested commit and the worker repeats that proof with the released package.

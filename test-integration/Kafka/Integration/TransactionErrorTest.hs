@@ -3,10 +3,11 @@ module Kafka.Integration.TransactionErrorTest (tests) where
 import Control.Concurrent (forkFinally, forkIOWithUnmask, killThread, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, tryReadMVar)
 import Control.Exception (AsyncException (ThreadKilled), SomeException, allowInterrupt, bracket, bracket_, finally, fromException, throwIO, try)
-import Control.Monad (forM_, replicateM_, void, when)
+import Control.Monad (forM_, replicateM, replicateM_, void, when)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
 import Data.Int (Int64)
+import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as M
 import Data.Text qualified as Text
 import GHC.Conc (BlockReason (BlockedOnException), ThreadStatus (ThreadBlocked), threadStatus)
@@ -122,6 +123,10 @@ tests testEnv =
              atomicOffsets testEnv label mode
          | (label, mode) <- [("async", C.CallbackPollModeAsync), ("sync", C.CallbackPollModeSync)]
          ]
+      <> [ testCase (label <> " stages two partition positions once and commits or aborts all output") $
+             atomicPair testEnv label mode
+         | (label, mode) <- [("sync", C.CallbackPollModeSync), ("async", C.CallbackPollModeAsync)]
+         ]
 
 operations :: [String]
 operations = ["init", "begin", "abort", "commit", "offset"]
@@ -195,6 +200,58 @@ cancelDuringDecode action = do
       Right _ -> assertFailure "pending decoder cancellation was not delivered"
     bounded (readMVar killed) >>= either throwIO pure
     balanced 1
+
+atomicPair :: TestEnv -> String -> C.CallbackPollMode -> IO ()
+atomicPair env label mode =
+  withTopic env (name <> "-source") 2 $ \source ordinary ->
+    withTopic env (name <> "-output") 1 $ \output _ ->
+      withTxProducer env (Text.unpack name) True (teBrokers env) $ \producer -> do
+        let inputs = [(0, 0, "a"), (0, 1, "b"), (1, 0, "c")]
+            labels prefix = [prefix <> value | (_, _, value) <- inputs]
+            pair a b = [C.TopicPartition source (C.PartitionId 0) a, C.TopicPartition source (C.PartitionId 1) b]
+            initial = pair C.PartitionOffsetInvalid C.PartitionOffsetInvalid
+            next = pair (C.PartitionOffset 2) (C.PartitionOffset 1)
+            keys = [(C.tpTopicName tp, C.tpPartition tp) | tp <- next]
+            acquire = C.newConsumer (props name) (C.topics [source] <> C.offsetReset C.Earliest) >>= either throwIO pure
+        forM_ inputs $ \(pid, _, value) -> produceTo ordinary source pid value
+        bracket acquire releaseConsumer $ \reader -> do
+          records <- replicateM 3 (C.pollMessage reader limit >>= either throwIO pure)
+          sort [(C.crTopic r, C.crPartition r, C.crOffset r, C.crValue r) | r <- records]
+            @?= [(source, C.PartitionId pid, C.Offset offset, Just value) | (pid, offset, value) <- inputs]
+          (_, original@(generation, member)) <- withTxFault 0 $ sampleAssignment (C.assignment reader >>= either throwIO pure)
+          when (mode == C.CallbackPollModeAsync) $
+            assertBool "missing read membership" (generation > 0 && not (BS.null member))
+          let checkPositions expected = do
+                actual <- C.committed reader limit keys >>= either throwIO pure
+                sortOn C.tpPartition actual @?= expected
+              stage prefix = do
+                T.beginTransaction producer >>= (@?= Nothing)
+                mapM_ (produceTo producer output 0) (labels prefix)
+                withTxFault 0 $ withLists 0 $ do
+                  T.commitPartitionsOffsetsTransaction producer reader next limit >>= noTxError
+                  checkSentPair next
+                  checkLists 1
+                  balanced 0
+                  case mode of
+                    C.CallbackPollModeAsync -> do
+                      sentMembership >>= (@?= original)
+                      mapM txStat [6, 7, 11, 16, 17] >>= (@?= [0, 0, 0, 1, 1])
+                    C.CallbackPollModeSync -> metadataBalanced
+          checkPositions initial
+          T.initTransactions producer limit >>= (@?= Nothing)
+          stage "abort-"
+          T.abortTransaction producer limit >>= (@?= Nothing)
+          checkPositions initial
+          stage "commit-"
+          T.commitTransaction producer limit >>= noTxError
+          checkPositions next
+        let visibleAt level = Fence.checkOutputWith (props (name <> level) <> C.extraProp "isolation.level" level) output
+        visibleAt "read_committed" (labels "commit-")
+        visibleAt "read_uncommitted" (labels "abort-" <> labels "commit-")
+  where
+    limit = C.Timeout 10000
+    name = Text.pack ("tx-pair-" <> label)
+    props group = C.brokersList (teBrokers env) <> C.groupId (makeGroupId env group) <> C.noAutoCommit <> C.noAutoOffsetStore <> C.callbackPollMode mode
 
 atomicOffsets :: TestEnv -> String -> C.CallbackPollMode -> IO ()
 atomicOffsets testEnv label mode =

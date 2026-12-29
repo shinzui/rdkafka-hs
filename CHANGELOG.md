@@ -9,6 +9,9 @@ this project adheres to the [Haskell Package Versioning Policy](https://pvp.hask
 
 ### Added
 
+- `Kafka.Transaction.commitPartitionsOffsetsTransaction` stages explicit next
+  offsets for multiple partitions in one call. It uses the same membership
+  checks as the plain record helper.
 - `Kafka.Transaction` now exposes `pollTransactionBatch`, `TransactionRecord`,
   `transactionRecord` and `commitTransactionRecordOffset`. Async subscribers
   can abort, discard buffered work and rewind under a stable assignment

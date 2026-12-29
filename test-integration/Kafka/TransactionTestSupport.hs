@@ -1,14 +1,17 @@
-module Kafka.TransactionTestSupport (setTxMode, metadataControl, withLists, releaseLists, awaitList, checkLists, withTxProducer, noTxError, sampleAssignment, sentMembership, sendCount, withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
+module Kafka.TransactionTestSupport (setTxMode, metadataControl, withLists, releaseLists, awaitList, checkLists, withTxProducer, noTxError, sampleAssignment, sentMembership, checkSentPair, sendCount, withTxFault, txStat, awaitTxBoundary, releaseTxBoundary, nativeLeakControl, requireNativeFlagDiagnostics) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (bracket, bracket_, finally, throwIO)
 import Control.Monad (void, when)
 import Data.ByteString qualified as BS
-import Data.Int (Int64)
+import Data.Int (Int32, Int64)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Encoding
 import Foreign.C.String (CString)
 import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (allocaBytes)
+import Foreign.Marshal.Alloc (alloca, allocaBytes)
+import Foreign.Ptr (Ptr)
+import Foreign.Storable (peek)
 import Kafka.Consumer qualified as C
 import Kafka.Producer qualified as P
 import Kafka.TestEnv (TestEnv, prefixedName, releaseProducer)
@@ -56,6 +59,22 @@ sampleAssignment action = bracket_ (sample 1) (sample 0) $ (,) <$> action <*> me
 
 sentMembership :: IO (Int64, BS.ByteString)
 sentMembership = membership 1
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_length" sentLength :: IO CInt
+
+foreign import ccall unsafe "rdkafka_hs_test_tx_offset" sentOffset :: CInt -> CString -> CInt -> Ptr Int32 -> IO Int64
+
+checkSentPair :: [C.TopicPartition] -> IO ()
+checkSentPair expected = do
+  sendCount >>= (@?= 1)
+  sentLength >>= (@?= 2)
+  traverse entry [0, 1] >>= (@?= expected)
+  where
+    entry slot = allocaBytes 1024 $ \buf -> alloca $ \partition -> do
+      offset <- sentOffset slot buf 1024 partition
+      topic <- C.TopicName . Encoding.decodeUtf8 <$> BS.packCString buf
+      pid <- C.PartitionId . fromIntegral <$> peek partition
+      pure (C.TopicPartition topic pid (C.PartitionOffset offset))
 
 sendCount :: IO Int64
 sendCount = txStat 13

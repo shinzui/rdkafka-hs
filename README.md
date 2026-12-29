@@ -481,8 +481,23 @@ should see only committed output need `isolation.level=read_committed`.
    Check the result and repeat recovery if ownership changed during rewind.
    Resume with fresh wrappers. Uncommitted partitions rewind to the beginning.
 
-If you use `commitOffsetMessageTransaction` with plain records, always pass
-the consumer that read them. After any successful read, including a wrapped
+For one plain record, `commitOffsetMessageTransaction` adds one to its offset.
+For a batch spanning several partitions, send all next positions together
+with `commitPartitionsOffsetsTransaction`. Redpanda 26.2.1 can reject a
+second offset send in one transaction. After processing offsets 0 and 1 on
+partition 0 and offset 0 on partition 1, stage the following positions once
+and check the result before committing.
+
+```haskell
+commitPartitionsOffsetsTransaction producer consumer
+  [ TopicPartition source (PartitionId 0) (PartitionOffset 2)
+  , TopicPartition source (PartitionId 1) (PartitionOffset 1)
+  ] (Timeout 10000)
+```
+
+Use one concrete next offset per topic and partition. The list API takes
+these positions as given. Both plain APIs require the consumer that read
+the records. After any successful read, including a wrapped
 read, a rebalance makes plain records ambiguous on that consumer. Fresh polls
 cannot restore eligibility. After abort, discard buffered records and recreate
 the consumer in the same group to continue using plain sends. Manual and

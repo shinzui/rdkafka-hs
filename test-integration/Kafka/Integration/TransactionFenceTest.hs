@@ -1,4 +1,4 @@
-module Kafka.Integration.TransactionFenceTest (tests) where
+module Kafka.Integration.TransactionFenceTest (tests, checkOutputWith) where
 
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, readMVar, threadDelay)
 import Control.Exception (SomeException, bracket, bracket_, finally, throwIO, try)
@@ -402,7 +402,10 @@ readSource path reader starts = do
 -- Control records can occupy offsets. Count all visible labels to EOF
 -- and require a trailing idle poll with the writers stopped.
 checkOutput :: TestEnv -> C.TopicName -> [BS.ByteString] -> IO ()
-checkOutput env topic expected = bracket acquire releaseConsumer $ \reader -> do
+checkOutput env = checkOutputWith (subscriberProps env "output-check" "range")
+
+checkOutputWith :: C.ConsumerProperties -> C.TopicName -> [BS.ByteString] -> IO ()
+checkOutputWith properties topic expected = bracket acquire releaseConsumer $ \reader -> do
   let p = C.PartitionId 0
       readNext = C.pollMessageAttributed reader (C.Timeout 200)
       collect counts =
@@ -418,7 +421,7 @@ checkOutput env topic expected = bracket acquire releaseConsumer $ \reader -> do
   readNext >>= (@?= Left (C.ConsumerMessageError (C.KafkaResponseError C.RdKafkaRespErrTimedOut) Nothing Nothing Nothing))
   actual @?= M.fromList [(Just value, 1) | value <- expected]
   where
-    props = subscriberProps env "output-check" "range" <> C.extraProp "enable.partition.eof" "true"
+    props = properties <> C.extraProp "enable.partition.eof" "true"
     acquire = C.newAssignedConsumer props >>= either throwIO pure
 
 type Worker = (C.KafkaConsumer, Events)

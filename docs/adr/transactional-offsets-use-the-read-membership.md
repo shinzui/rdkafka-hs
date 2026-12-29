@@ -2,7 +2,7 @@
 type: Architecture Decision Record
 title: Transactional offsets use the read membership
 description: Fence async transactional offset sends with the reading consumer's assignment and preserve a recovery path through opaque transaction records.
-timestamp: 2026-12-28T23:14:05Z
+timestamp: 2026-12-29T01:21:24Z
 generated:
   by: codex-cli/gpt-6.3-astra
   at: "2026-12-28T23:14:05Z"
@@ -36,6 +36,14 @@ A public `ConsumerRecord` can be reconstructed. Require its original reader
 and allow plain sends only while every delivery could have come from one
 current assignment. Include wrapped polls because callers can extract plain
 records. Synchronous and exclusively manual consumers retain live lookup.
+
+Explicit next positions carry no assignment evidence. Treat the entire
+list as one plain send under one membership, even when the caller derived
+positions from wrapped records. Validate all topic and partition identities
+before authorization. Only record helpers add one to the offset. One native
+call also works on Redpanda 26.2.1, which can reject a second offset send
+in the same transaction. [ExecPlan 24](../plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md)
+covers both visibility and handoff during a list send.
 
 Reject missing or stale evidence before allocating a list. Otherwise rebuild
 temporary metadata from the copy and send outside the callback lock. Preserve

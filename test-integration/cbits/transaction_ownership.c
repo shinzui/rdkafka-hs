@@ -14,6 +14,28 @@ static pthread_cond_t resume = PTHREAD_COND_INITIALIZER;
 static int enabled, mode, released;
 static int64_t counts[20];
 static int sample_assignment;
+static int sent_length;
+static struct { char *topic; int32_t partition; int64_t offset; } sent[2];
+
+static void clear_offsets(void) {
+  sent_length = 0;
+  for (int i = 0; i < 2; ++i) { free(sent[i].topic); sent[i].topic = NULL; }
+}
+int rdkafka_hs_test_tx_length(void) {
+  pthread_mutex_lock(&lock);
+  int length = sent_length;
+  pthread_mutex_unlock(&lock);
+  return length;
+}
+int64_t rdkafka_hs_test_tx_offset(int slot, char *topic, int size, int32_t *partition) {
+  pthread_mutex_lock(&lock);
+  if (slot < 0 || slot >= 2 || slot >= sent_length || strlen(sent[slot].topic) >= (size_t)size) abort();
+  strcpy(topic, sent[slot].topic);
+  *partition = sent[slot].partition;
+  int64_t offset = sent[slot].offset;
+  pthread_mutex_unlock(&lock);
+  return offset;
+}
 static char *members[2]; /* assignment sample, last send */
 static struct { rd_kafka_error_t *pointer; int live; } errors[4096];
 static rd_kafka_t *last_client;
@@ -23,6 +45,7 @@ static rd_kafka_t *last_client;
 
 void rdkafka_hs_test_tx_begin(int value) {
   pthread_mutex_lock(&lock);
+  clear_offsets();
   enabled = 1; mode = value; released = 0; last_client = NULL;
   for (int i = 0; i < 20; ++i) counts[i] = 0;
   for (int i = 0; i < 4096; ++i) { errors[i].pointer = NULL; errors[i].live = 0; }
@@ -36,6 +59,7 @@ void rdkafka_hs_test_tx_release(void) {
 void rdkafka_hs_test_tx_end(void) {
   REAL(rd_kafka_error_destroy);
   pthread_mutex_lock(&lock);
+  clear_offsets();
   sample_assignment = 0;
   for (int i = 0; i < 2; ++i) { free(members[i]); members[i] = NULL; }
   enabled = 0; released = 1; last_client = NULL;
@@ -168,6 +192,15 @@ rd_kafka_error_t *rd_kafka_send_offsets_to_transaction(rd_kafka_t *client,
   pthread_mutex_lock(&lock);
   if (enabled) {
     counts[13]++; snapshot(1, metadata);
+    clear_offsets();
+    sent_length = offsets ? offsets->cnt : -1;
+    for (int i = 0; i < sent_length && i < 2; ++i) {
+      const rd_kafka_topic_partition_t *entry = &offsets->elems[i];
+      sent[i].topic = strdup(entry->topic);
+      if (!sent[i].topic) abort();
+      sent[i].partition = entry->partition;
+      sent[i].offset = entry->offset;
+    }
     const char *group = rd_kafka_consumer_group_metadata_group_id(metadata);
     const char *instance = rd_kafka_consumer_group_metadata_group_instance_id(metadata);
     if (group && strstr(group, "grüppe")) {
