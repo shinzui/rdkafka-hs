@@ -219,16 +219,15 @@ void rdkafka_hs_test_fatal_counts(int *code, int *text, int *invalid) {
 
 rd_kafka_resp_err_t rd_kafka_fatal_error(rd_kafka_t *client, char *text, size_t size) {
   REAL(rd_kafka_fatal_error);
-  if (APPLICATION_CALL) {
-    if (worker) poll_enter(FATAL, 0);
-    pthread_mutex_lock(&lock);
-    if (observing && client == fatal_client) {
-      if (!text && !size) ++code_queries;
-      else if (text && size) ++text_queries;
-      else ++invalid_queries;
-    }
-    pthread_mutex_unlock(&lock);
+  /* Avoid a dladdr symbol search per record when probes are disarmed. */
+  if (worker && APPLICATION_CALL) poll_enter(FATAL, 0);
+  pthread_mutex_lock(&lock);
+  if (observing && client == fatal_client && APPLICATION_CALL) {
+    if (!text && !size) ++code_queries;
+    else if (text && size) ++text_queries;
+    else ++invalid_queries;
   }
+  pthread_mutex_unlock(&lock);
   return real(client, text, size);
 }
 
@@ -397,12 +396,10 @@ static rd_kafka_message_t *single(rd_kafka_message_t *message, int app, int queu
  * Never change the topic handle or the broker's name. */
 const char *rd_kafka_topic_name(const rd_kafka_topic_t *topic) {
   REAL(rd_kafka_topic_name);
-  if (APPLICATION_CALL) {
-    pthread_mutex_lock(&lock);
-    int substitute = enabled && mode == 28 && count && live[0] && original_topic[0] == topic;
-    pthread_mutex_unlock(&lock);
-    if (substitute) return "caf\xe9";
-  }
+  pthread_mutex_lock(&lock);
+  int substitute = enabled && mode == 28 && count && live[0] && original_topic[0] == topic;
+  pthread_mutex_unlock(&lock);
+  if (substitute && APPLICATION_CALL) return "caf\xe9";
   return real(topic);
 }
 rd_kafka_message_t *rd_kafka_consumer_poll(rd_kafka_t *client, int timeout) {
@@ -420,7 +417,10 @@ rd_kafka_message_t *rd_kafka_consumer_poll(rd_kafka_t *client, int timeout) {
 }
 rd_kafka_message_t *rd_kafka_consume_queue(rd_kafka_queue_t *queue, int timeout) {
   REAL(rd_kafka_consume_queue);
-  int app = APPLICATION_CALL;
+  pthread_mutex_lock(&lock);
+  int watch = enabled || worker;
+  pthread_mutex_unlock(&lock);
+  int app = watch && APPLICATION_CALL;
   if (worker && app) poll_enter(QUEUE_READ, timeout);
   rd_kafka_message_t *message = real(queue, timeout);
   int saved = errno;
