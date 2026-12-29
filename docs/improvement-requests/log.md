@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-29
+
+* **Completion**: IR-4 shipped in 1.2.0.0. The Git and Hackage workers each committed three mixed batches with one offset call per batch and zero lag.
+
 * **Update**: Record IR-4 local candidate and mixed commits on Redpanda. Published release verification remains open.
 
 ## 2026-12-28

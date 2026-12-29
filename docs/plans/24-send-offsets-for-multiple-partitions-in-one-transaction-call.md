@@ -45,8 +45,8 @@ Record friction met while implementing in the friction-log bundle as it occurs (
 
 - [x] 2026-12-29 UTC — All 72 focused tests passed on private Redpanda. Both callback modes sent positions 2 and 1 once. Abort left both unset, commit advanced both, and readers counted three committed and six total labels through EOF.
 - [x] 2026-12-29 UTC — All 90 focused cases, 13 mutation controls and the normal and instrumented suites passed. Verified the single-record link, example and recovery guidance in generated Haddock. The broader inventory failures are recorded below.
-- [x] 2026-12-29 UTC — The local candidate worker committed three mixed batches with one offset call each on private Redpanda. Both readers counted all 2,000 inputs exactly once with zero lag. Remote pin verification remains open.
-- [ ] The published tag matches the broker-tested commit and the worker repeats that proof with the released package.
+- [x] 2026-12-29 UTC — The local candidate worker committed three mixed batches with one offset call each on private Redpanda. Both readers counted all 2,000 inputs exactly once with zero lag. The GitHub pin repeated that result with the versioned candidate.
+- [x] 2026-12-29 UTC — The remote tag matched the broker-tested commit. The Hackage build repeated all three mixed commits with one call each and zero lag. IR-4 is complete.
 
 ## Surprises & Discoveries
 
@@ -62,7 +62,17 @@ On 2026-12-27, choose explicit next positions, matching `commitPartitionsOffsets
 
 On 2026-12-28, treat a list of positions as `Plain`. It carries no evidence of which consumer assignment delivered the records. Share the existing authorization and recovery rules with the plain record helper. Keep the assignment-bearing record API unchanged.
 
+On 2026-12-29 UTC, the maintainer authorized publication and approved the version and changelog. Choose 1.2.0.0 because async callers using plain offsets must recreate the consumer after a membership change following delivery. Keep the evidence update separate from the tagged archive.
+
 ## Outcomes & Retrospective
+
+Release `v1.2.0.0` resolves to `451060c91b57890566f196697fdf26e1cbbd651d`. The published Hackage archive matched the tested SHA-256 `17247ae6f5dd6e2bea04a4c1a676a35c7f488da1324514a3b1025519c827bbb3`. The source checkout and extracted package each passed 78 unit and 859 broker tests. The scratch downstream build passed all 44 tests with the extracted 1.2.0.0 library. We verified the rendered transaction reference on Hackage.
+
+The release passed the 90 focused cases, unchanged control, all 13 mutation checks, 43 tooling tests, 937 instrumented tests and four nonthreaded tests. Its measured fingerprint is `606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b`. Updating only the 12 transaction contracts to this evidence left exactly the same inventory diagnostics and transaction misses as the development run below. The release logs and measured artifacts are under `dist-compatibility/plan24-release/`.
+
+The Git and Hackage runs in [IR-4](../improvement-requests/4-send-the-offsets-of-several-partitions-to-a-transaction-in-one-call.md) passed with the cohort pins recorded at `f6a8ae979a40f399348f0ac7312e870435b634e8` in `mori://shinzui/rdkafka-hs-kenshou` (revision URI pending). Both Cabal identities and Nix payloads matched their descriptors. The Hackage tarball was available before Cabal saw 1.2.0.0. After updating the index, we verified the resolved source and archive digest before accepting the released run.
+
+### Development candidate
 
 The focused suite passed all 90 cases, including a simulated success after handoff and cancellation at all four decoder boundaries. The clean checkout and the extracted package each passed 78 unit and 859 integration tests on private Redpanda 26.2.1 with GHC 9.12.4 and librdkafka 2.15.0. The generated Haddock linked the helpers and showed the next-offset example and recovery rules. All 43 coverage tooling checks passed.
 
@@ -72,7 +82,7 @@ The inventory command `python3 scripts/check-coverage.py --allow-open` exited 1 
 
 Candidate `5643803a2aed90688a08e5e2076ac20aa46f8851` is an unpublished build with Cabal version 1.1.0.1. Its archive SHA-256 is `f2ee3f44fa45c2050e45d662bbbcdedee2c2c31f0c700f6c9e61f487db050653`. The unchanged transaction control passed and all 13 compiled transaction mutations failed their intended assertions. A scratch build of `mori://shinzui/kafka-effectful` at `75b5676c58eee3f333d3438aac1fbef53672a6a6` (revision URI pending) resolved the extraction in all five declarations, built the examples and passed 44 tests.
 
-[IR-4](../improvement-requests/4-send-the-offsets-of-several-partitions-to-a-transaction-in-one-call.md) records the candidate run. Worker revision `c71f1769d01d3f653d5754a4be3e6efda20655b0` in `mori://shinzui/rdkafka-hs-kenshou` (revision URI pending) keeps the flag off for older clients. Only the disposable head cohort pointed to the candidate. The enabled worker, comparison and flag-off released builds each passed 230 examples. Check the remote pin once reachable. Version selection, publication and release verification remain separate. The existing v1.1.0.1 tag points to an earlier commit. The coverage matrix and guide ship in the source distribution, so prepare and revalidate a new archive after the evidence changes and version selection.
+[IR-4](../improvement-requests/4-send-the-offsets-of-several-partitions-to-a-transaction-in-one-call.md) records the candidate run. Worker revision `c71f1769d01d3f653d5754a4be3e6efda20655b0` in `mori://shinzui/rdkafka-hs-kenshou` (revision URI pending) keeps the flag off for older clients. Only the disposable head cohort pointed to the candidate. The enabled worker, comparison and flag-off released builds each passed 230 examples. The coverage matrix and guide ship in the source distribution, so we rebuilt and retested the versioned archive after those changes.
 
 [FRIC-5](../friction-log/5-cohort-validation-rejects-local-git-source-urls.md) was accepted. The cohort schema requires HTTPS. Use the same explicitly local alias `https://plan24.invalid/rdkafka-hs.git` in both disposable head descriptors and a process-scoped Git `insteadOf` rule to the local checkout. Verify the Git checkout revision, Cabal plan, cohort identity and archive digest independently.
 

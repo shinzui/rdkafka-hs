@@ -2760,10 +2760,10 @@
         "rdkafka-hs-integration.transaction-errors.partition list.cancellation at decoder stage 23"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8315,10 +8315,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8372,10 +8372,10 @@
         "rdkafka-hs-integration.transaction-errors.rebalance-fence.replay after recreating a plain reader"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8429,9 +8429,9 @@
         "rdkafka-hs-integration.transaction-errors.rebalance-fence.partition list sent during handoff requires abort"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8469,9 +8469,9 @@
         "rdkafka-hs-integration.transaction-errors.rebalance-fence.replay after rewinding a wrapped reader"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8512,9 +8512,9 @@
         "rdkafka-hs-integration.transaction-errors.subscribed offset cancellation during decoding releases all owners"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8566,10 +8566,10 @@
         "rdkafka-hs-integration.transaction-errors.sync commit publishes output and source next offset atomically; abort publishes neither"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8620,10 +8620,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8674,10 +8674,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8728,10 +8728,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -8782,10 +8782,10 @@
         "rdkafka-hs-integration.transaction-errors.offset copies native flag combination 7 before destruction"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",
@@ -10318,10 +10318,10 @@
         "rdkafka-hs-integration.transaction-errors.subscribed offset cancellation during decoding releases all owners"
       ],
       "status": "tested",
-      "mutations": "dist-mutations/20261229T012502Z-transaction-71502-0/results.json",
+      "mutations": "dist-mutations/20261229T045542Z-transaction-61318-0/results.json",
       "native_diagnostics": "docs/testing/transaction-native-diagnostics.json",
-      "fingerprint": "7052529ac0911daecdac3a1b8a0aba80623df2e29153663da0358ae54ece9d5b",
-      "evidence_revision": "5643803a2aed90688a08e5e2076ac20aa46f8851",
+      "fingerprint": "606ef15841f30a746cd78938e307b964fafdabf7287cebc28f9e4b1cbef2699b",
+      "evidence_revision": "451060c91b57890566f196697fdf26e1cbbd651d",
       "evidence_configuration": {
         "ghc": "9.12.4",
         "native": "(\"2.15.0\",34537727)",

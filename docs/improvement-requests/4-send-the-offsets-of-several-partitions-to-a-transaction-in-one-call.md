@@ -5,9 +5,11 @@ description: Add a transaction function that takes the offsets of several partit
 generated:
   by: claude-code/claude-fable-5-2
   at: "2026-12-26T01:14:31Z"
-timestamp: 2026-12-29T01:31:31Z
+timestamp: 2026-12-29T05:34:14Z
 requestId: IR-4
-status: proposed
+status: completed
+completedAt: "2026-12-29T05:34:14Z"
+resolution: Released in v1.2.0.0 at 451060c91b57890566f196697fdf26e1cbbd651d. Both the Git and Hackage workers committed mixed batches with one offset call and zero lag on all four partitions.
 origin: mori://shinzui/rdkafka-hs-kenshou/plans/3-verify-producer-delivery-and-transaction-contracts
 targetPlan: docs/plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md
 acceptanceCriteria:
@@ -40,6 +42,35 @@ reviews:
 
 [ExecPlan 24 — Send offsets for multiple partitions in one transaction call](../plans/24-send-offsets-for-multiple-partitions-in-one-transaction-call.md) tracks this request.
 
+## Release verification
+
+On 2026-12-29 UTC, the fetched tag `v1.2.0.0` resolved to the tested commit
+`451060c91b57890566f196697fdf26e1cbbd651d`. The Hackage archive matched
+the tested archive byte for byte. Both had SHA-256
+`17247ae6f5dd6e2bea04a4c1a676a35c7f488da1324514a3b1025519c827bbb3`.
+The checkout and the extracted archive each passed 78 unit and 859
+integration tests, including the two-partition abort and commit cases.
+The published Haddock explains both helpers and the offset arithmetic.
+
+The verification checkout at `mori://shinzui/rdkafka-hs-kenshou` records
+the two pins at `f6a8ae979a40f399348f0ac7312e870435b634e8` (revision and
+run URIs pending). The worker used GHC 9.12.4, librdkafka 2.15.0 and
+`+transaction-offset-list`. Both builds passed 230 examples, matched
+all 539 public comparison signatures and passed the Nix identity checks.
+
+- The GitHub checkout matched the release commit and archive.
+  Run `runs/consume-transform-produce-exactly-once.qbOizt/01a2c043-5079-71b8-b7fc-0b58221f1e31` passed.
+- The released build selected the Hackage archive above at index state
+  `2026-12-29T05:27:01Z`.
+  Run `runs/consume-transform-produce-exactly-once.XADXMx/01a2c049-a758-71a3-8279-caf13942e4fe` passed.
+
+Both runs used private Redpanda with multiple partitions per transaction,
+a batch size of 70 and no kills. The client and rpk each read 2,000 committed
+outputs for 2,000 inputs. The workers reported zero problems and zero lag
+on all four partitions. Each run committed 29 transactions. The commit events
+for transactions 8, 15 and 22 each reported two partitions and one offset
+call. This satisfies AC-4.
+
 ## Local candidate verification
 
 On 2026-12-29 UTC, library commit `5643803a2aed90688a08e5e2076ac20aa46f8851`
@@ -63,10 +94,6 @@ lags were zero. The worker reported no problems and 29 commits, including
 transactions 8, 15 and 22 with two partitions and one offset call each.
 The legacy two-call control reproduced Redpanda's rejection and passed
 on Apache Kafka.
-
-AC-4 remains open. Repeat the proof with a reachable candidate and then
-the published package after checking the tag and archive against the exact
-versioned build.
 
 ## Reproduction and impact
 
@@ -108,19 +135,19 @@ integration tests run against Redpanda, so the limit applies to the broker the p
 treats as its reference. `hw-kafka-client` 5.3.0 has the same function and the same
 limit.
 
-Reproduce in `mori://shinzui/rdkafka-hs-kenshou`:
+To reproduce the original failure in `mori://shinzui/rdkafka-hs-kenshou`, use the historical 1.1.0.0 cohort with the list flag off. The current released cohort passes this command.
 
 ```bash
 just scenario released rdkafka/transaction/correctness/consume-transform-produce-exactly-once \
   --set transform.partitions-per-transaction=many --set transform.batch=70 --set transform.kills=0
 ```
 
-The run fails with the labels `worker-problem`, `worker-unfinished` and `lag`: 490 of
+The original run failed with the labels `worker-problem`, `worker-unfinished` and `lag`: 490 of
 2,000 input records were committed in seven transactions, the eighth read from two
 partitions and was aborted, and the worker stopped. The first such run was
 `01a2afe8-dfb1-7758-ad18-ee2f57d11096` with seed `3837521794451281`. The same
-specification with the Apache Kafka backend passes. `just transaction-check` asserts
-both results, and the suite's `docs/known-limits.md` describes the limit
+specification with the Apache Kafka backend passed. The two-call control now runs
+on `hw-baseline`. The suite's `docs/known-limits.md` describes the limit
 (`mori://shinzui/rdkafka-hs-kenshou`, project-relative `docs/known-limits.md`,
 artifact-level URI pending).
 
